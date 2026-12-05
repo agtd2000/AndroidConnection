@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 extension Notification.Name {
     static let toggleMirrorMini = Notification.Name("AndroidConnection.toggleMirrorMini")
@@ -33,7 +34,15 @@ struct MirrorView: View {
                     }
                 }
             }
+
+            if ui.mini && ui.showComposer {
+                composerPanel
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 46)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.18), value: ui.showComposer)
         .background((ui.fullscreen || ui.mini) ? Color.black : Color(nsColor: .windowBackgroundColor))
         .onChange(of: model.settings.quality) { _ in
             if session.isRunning && !session.isTransitioning { Task { await session.restartVideoOnly() } }
@@ -76,6 +85,18 @@ struct MirrorView: View {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 ui.fullscreen = true
                 model.mirrorFullscreen = true
+            }
+        }
+        .fileImporter(
+            isPresented: $ui.showFilePicker,
+            allowedContentTypes: ui.pickImages ? [.image] : [.item],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                addComposerAttachments(urls)
+            case .failure(let error):
+                ui.composerMessage = "选择文件失败：\(error.localizedDescription)"
             }
         }
     }
@@ -244,6 +265,10 @@ struct MirrorView: View {
                 model.settings.audioForwarding.toggle()
             }
 
+            fullscreenButton("keyboard", "输入文字、表情、文件或 Mac 剪贴板内容", tint: .indigo) {
+                ui.showComposer.toggle()
+            }
+
             Spacer(minLength: 8)
             if session.audioEnabled { AudioLevelBar(level: session.audioLevel) }
             fullscreenButton("arrow.up.left.and.arrow.down.right", "退出 Mini，恢复完整界面", tint: .mint) {
@@ -312,6 +337,7 @@ struct MirrorView: View {
         if ui.mini {
             enterMiniWindow()
         } else {
+            ui.showComposer = false
             leaveMiniWindow()
         }
     }
@@ -456,6 +482,285 @@ struct MirrorView: View {
         guard !value.isEmpty else { return }
         session.sendUnicodeText(value)
         ui.textInput = ""
+    }
+
+    private let composerEmojis = [
+        "😀", "😂", "🤣", "😊", "😍", "🥰", "😎", "🤔",
+        "😭", "😡", "🥳", "😴", "👍", "👎", "👏", "🙏",
+        "💪", "🤝", "❤️", "🔥", "🎉", "✨", "✅", "❌",
+        "👀", "💡", "📌", "🚀", "🌈", "☕️", "🍻", "🎁"
+    ]
+
+    /// Composer opened from the mini status bar. Text and emoji go through the
+    /// existing scrcpy clipboard/paste path; files use ClipboardStore's verified
+    /// push-to-Download path.
+    private var composerPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label("发送到手机", systemImage: "paperplane.fill")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    ui.showComposer = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+
+            TextEditor(text: $ui.composerText)
+                .font(.system(size: 13))
+                .scrollContentBackground(.hidden)
+                .padding(7)
+                .frame(minHeight: 70, maxHeight: 120)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                )
+                .overlay(alignment: .topLeading) {
+                    if ui.composerText.isEmpty {
+                        Text("输入文字或表情…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 14)
+                            .allowsHitTesting(false)
+                    }
+                }
+
+            HStack(spacing: 5) {
+                composerAction("face.smiling", "表情") {
+                    ui.showEmojiPicker.toggle()
+                }
+                composerAction("paperclip", "文件") {
+                    ui.pickImages = false
+                    ui.showFilePicker = true
+                }
+                composerAction("photo", "图片") {
+                    ui.pickImages = true
+                    ui.showFilePicker = true
+                }
+                composerAction("doc.on.clipboard", "剪贴板") {
+                    pasteFromMacClipboard()
+                }
+                Spacer(minLength: 0)
+            }
+
+            if ui.showEmojiPicker {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 8), spacing: 2) {
+                    ForEach(composerEmojis, id: \.self) { emoji in
+                        Button {
+                            ui.composerText.append(emoji)
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: 18))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
+            }
+
+            if !ui.composerAttachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(ui.composerAttachments, id: \.self) { url in
+                            HStack(spacing: 4) {
+                                Image(systemName: "doc.fill")
+                                    .font(.system(size: 9))
+                                Text(url.lastPathComponent)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                                Button {
+                                    removeComposerAttachment(url)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 10))
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        }
+                    }
+                }
+            }
+
+            if let message = ui.composerMessage, !message.isEmpty {
+                Text(message)
+                    .font(.caption2)
+                    .foregroundStyle(message.contains("失败") ? Color.red : Color.secondary)
+                    .lineLimit(2)
+            }
+
+            HStack(spacing: 8) {
+                Text("文件会发送到手机 Download")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+                Button {
+                    sendComposer()
+                } label: {
+                    if ui.isSendingComposer {
+                        HStack(spacing: 5) {
+                            ProgressView().controlSize(.small)
+                            Text("发送中…")
+                        }
+                    } else {
+                        Label("发送", systemImage: "paperplane.fill")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(ui.isSendingComposer
+                    || (ui.composerText.trimmed.isEmpty && ui.composerAttachments.isEmpty))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 390)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+    }
+
+    private func composerAction(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.caption)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    private func addComposerAttachments(_ urls: [URL]) {
+        var added = 0
+        for url in urls {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue else { continue }
+            if !ui.composerAttachments.contains(url) {
+                ui.composerAttachments.append(url)
+                added += 1
+            }
+        }
+        if added > 0 {
+            ui.composerMessage = "已加入 \(added) 个文件"
+        } else if urls.isEmpty {
+            ui.composerMessage = "没有选择文件"
+        }
+    }
+
+    private func removeComposerAttachment(_ url: URL) {
+        ui.composerAttachments.removeAll { $0 == url }
+        if url.path.contains("/AndroidConnectionMirror/") {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func clearComposerAttachments() {
+        for url in ui.composerAttachments where url.path.contains("/AndroidConnectionMirror/") {
+            try? FileManager.default.removeItem(at: url)
+        }
+        ui.composerAttachments.removeAll()
+    }
+
+    private func sendComposer() {
+        let text = ui.composerText.trimmed
+        let files = ui.composerAttachments
+        guard !text.isEmpty || !files.isEmpty else { return }
+
+        if !text.isEmpty {
+            session.sendUnicodeText(text)
+            ui.composerText = ""
+            ui.composerMessage = "已发送文字"
+        }
+        guard !files.isEmpty else { return }
+        guard let clipboard = model.clipboard else {
+            ui.composerMessage = "文件通道尚未就绪"
+            return
+        }
+        ui.isSendingComposer = true
+        Task {
+            let succeeded = await clipboard.sendFiles(files)
+            await MainActor.run {
+                ui.isSendingComposer = false
+                ui.composerMessage = clipboard.transferStatus ?? (succeeded ? "文件已发送" : "文件发送失败")
+                if succeeded {
+                    clearComposerAttachments()
+                }
+            }
+        }
+    }
+
+    private func pasteFromMacClipboard() {
+        let pasteboard = NSPasteboard.general
+        if let objects = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [NSURL], !objects.isEmpty {
+            addComposerAttachments(objects.map { $0 as URL })
+            return
+        }
+        if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
+           let image = NSImage(data: data),
+           let url = saveComposerImage(image) {
+            addComposerAttachments([url])
+            return
+        }
+        if let image = pasteboard.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
+           let url = saveComposerImage(image) {
+            addComposerAttachments([url])
+            return
+        }
+        if let string = pasteboard.string(forType: .string), !string.isEmpty {
+            if !ui.composerText.isEmpty { ui.composerText += "\n" }
+            ui.composerText += string
+            ui.composerMessage = "已粘贴 Mac 剪贴板文字"
+            return
+        }
+        ui.composerMessage = "Mac 剪贴板没有可发送的文字、图片或文件"
+    }
+
+    private func saveComposerImage(_ image: NSImage) -> URL? {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            ui.composerMessage = "无法读取剪贴板图片"
+            return nil
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AndroidConnectionMirror", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let url = folder.appendingPathComponent("Clipboard-\(formatter.string(from: Date())).png")
+        do {
+            try png.write(to: url, options: .atomic)
+            return url
+        } catch {
+            ui.composerMessage = "保存剪贴板图片失败：\(error.localizedDescription)"
+            return nil
+        }
     }
 
     /// Single bottom toolbar: phone controls, screenshot, audio forwarding,
@@ -660,4 +965,12 @@ final class MirrorUIState: ObservableObject {
     @Published var mini = false
     @Published var savedWindowFrame: NSRect?
     @Published var textInput = ""
+    @Published var showComposer = false
+    @Published var showFilePicker = false
+    @Published var pickImages = false
+    @Published var composerText = ""
+    @Published var composerAttachments: [URL] = []
+    @Published var composerMessage: String?
+    @Published var isSendingComposer = false
+    @Published var showEmojiPicker = false
 }

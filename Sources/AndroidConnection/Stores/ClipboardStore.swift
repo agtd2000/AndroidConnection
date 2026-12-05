@@ -168,19 +168,55 @@ final class ClipboardStore: ObservableObject {
         await sendAttachments()
     }
 
+    /// Send an explicit set of files without touching the clipboard queue.
+    /// Used by the mirror's compact composer, which has its own attachment
+    /// list and must not unexpectedly send items queued on the clipboard page.
+    @discardableResult
+    func sendFiles(_ urls: [URL]) async -> Bool {
+        guard !urls.isEmpty, !isTransferring else { return false }
+        isTransferring = true
+        let result = await pushFiles(urls)
+        isTransferring = false
+        transferStatus = result.failures.isEmpty
+            ? "已发送 \(result.sent) 个文件到手机 Download"
+            : "部分文件发送失败：\(result.failures.prefix(2).joined(separator: "；"))"
+        if result.failures.isEmpty {
+            AppLog.write("clipboard files sent count=\(result.sent) source=mirror")
+        } else {
+            AppLog.write("clipboard files failed: \(result.failures.joined(separator: " | "))")
+        }
+        return result.failures.isEmpty
+    }
+
     func sendAttachments() async {
         guard !attachments.isEmpty, !isTransferring else { return }
         isTransferring = true
-        defer { isTransferring = false }
-        transferStatus = "正在发送 0/\(attachments.count)…"
+        let urls = attachments
+        let result = await pushFiles(urls)
+        isTransferring = false
+        if result.failures.isEmpty {
+            transferStatus = "已发送 \(result.sent) 个文件到手机 Download"
+            for url in urls where temporaryAttachments.contains(url) {
+                try? FileManager.default.removeItem(at: url)
+            }
+            temporaryAttachments.removeAll()
+            attachments.removeAll()
+            AppLog.write("clipboard files sent count=\(result.sent)")
+        } else {
+            transferStatus = "部分文件发送失败：\(result.failures.prefix(2).joined(separator: "；"))"
+            AppLog.write("clipboard files failed: \(result.failures.joined(separator: " | "))")
+        }
+    }
+
+    private func pushFiles(_ urls: [URL]) async -> (sent: Int, failures: [String]) {
         let folder = "/sdcard/Download"
         _ = try? await adb.shell("mkdir -p \(ADB.quote(folder))", serial: serial, timeout: 15)
 
         var failures: [String] = []
         var sent = 0
-        for (index, url) in attachments.enumerated() {
+        for (index, url) in urls.enumerated() {
             if settings.hideDSStore, url.lastPathComponent == ".DS_Store" { continue }
-            transferStatus = "正在发送 \(index + 1)/\(attachments.count)：\(url.lastPathComponent)"
+            transferStatus = "正在发送 \(index + 1)/\(urls.count)：\(url.lastPathComponent)"
             do {
                 let result = try await adb.run(
                     ["push", url.path, folder + "/"],
@@ -211,17 +247,7 @@ final class ClipboardStore: ObservableObject {
                 failures.append("\(url.lastPathComponent)：\(error.localizedDescription)")
             }
         }
-
-        if failures.isEmpty {
-            transferStatus = "已发送 \(sent) 个文件到手机 Download"
-            for url in attachments { if temporaryAttachments.contains(url) { try? FileManager.default.removeItem(at: url) } }
-            temporaryAttachments.removeAll()
-            attachments.removeAll()
-            AppLog.write("clipboard files sent count=\(sent)")
-        } else {
-            transferStatus = "部分文件发送失败：\(failures.prefix(2).joined(separator: "；"))"
-            AppLog.write("clipboard files failed: \(failures.joined(separator: " | "))")
-        }
+        return (sent, failures)
     }
 
     func fetchIncoming() async {
