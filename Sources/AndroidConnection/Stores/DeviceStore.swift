@@ -42,6 +42,12 @@ final class DeviceStore: ObservableObject {
     /// Wi-Fi transport before `adb connect` finishes and can make a marginal
     /// USB 2.0 link look like it is constantly disconnecting.
     private var recoveryBackoff: TimeInterval = 60
+    /// Separate failure counter for Wi-Fi. In `wifiOnly` mode a USB device
+    /// keeps `devices` non-empty, so the empty-list recovery path never runs
+    /// even though `adb connect` is failing with a stale "No route to host".
+    private var wirelessFailures = 0
+    private var lastWirelessRecovery = Date.distantPast
+    private var wirelessRecoveryBackoff: TimeInterval = 60
     private var isRefreshing = false
     private var nameFetching: Set<String> = []
     private var nameAttempted: Set<String> = []
@@ -117,6 +123,45 @@ final class DeviceStore: ObservableObject {
                 if !settings.savedDevices.isEmpty {
                     result = try await adb.run(["devices", "-l"], timeout: 15)
                     parsed = Self.parseDevices(result.output)
+                }
+            }
+
+            let wifiReady = parsed.contains { $0.connection == .wifi && $0.isReady }
+            let wantsWireless = settings.connectionPreference == .wifi
+                || settings.connectionPreference == .wifiOnly
+            if wifiReady || wirelessSucceeded {
+                wirelessFailures = 0
+                wirelessRecoveryBackoff = 60
+            } else if wantsWireless, settings.autoConnect, !connectionPaused, !pairingActive {
+                wirelessFailures += 1
+            }
+
+            // With a USB cable attached, `parsed` is not empty even when the
+            // saved Wi-Fi endpoint cannot connect. Restarting adb once after
+            // repeated Wi-Fi failures clears its stale route without waiting
+            // for the whole device list to become empty.
+            let needsWirelessRecovery = wantsWireless
+                && settings.autoConnect
+                && !connectionPaused
+                && !pairingActive
+                && !wifiReady
+                && !wirelessSucceeded
+                && wirelessFailures >= 2
+                && Date().timeIntervalSince(lastWirelessRecovery) >= wirelessRecoveryBackoff
+            if needsWirelessRecovery {
+                lastWirelessRecovery = Date()
+                AppLog.write("wireless recovery: restarting adb server backoff=\(Int(wirelessRecoveryBackoff))s")
+                lastReconnect.removeAll()
+                try? await adb.restartServer()
+                result = try await adb.run(["devices", "-l"], timeout: 15)
+                parsed = Self.parseDevices(result.output)
+                wirelessFailures = 0
+                wirelessRecoveryBackoff = min(300, wirelessRecoveryBackoff * 2)
+                if settings.autoConnect, !connectionPaused, !pairingActive {
+                    _ = await reconnectSavedWirelessDevices(parsed: parsed)
+                    if !settings.savedDevices.isEmpty {
+                        parsed = Self.parseDevices((try? await adb.run(["devices", "-l"], timeout: 15))?.output ?? result.output)
+                    }
                 }
             }
 
@@ -255,10 +300,12 @@ final class DeviceStore: ObservableObject {
     /// the whole adb server immediately.
     private func reconnectSavedWirelessDevices(parsed: [AndroidDevice]) async -> Bool {
         var succeeded = false
+        var attempted = Set<String>()
         for saved in settings.savedDevices where !parsed.contains(where: { $0.serial == saved.address }) {
             let last = lastReconnect[saved.address] ?? .distantPast
             guard Date().timeIntervalSince(last) > 20 else { continue }
             lastReconnect[saved.address] = Date()
+            attempted.insert(saved.address)
             do {
                 let result = try await adb.run(["connect", saved.address], timeout: 8)
                 let text = result.messages.trimmed
@@ -270,7 +317,38 @@ final class DeviceStore: ObservableObject {
                 AppLog.write("wireless connect \(saved.address) failed: \(error.localizedDescription)")
             }
         }
+
+        // If the phone's DHCP address changed, the saved endpoint is stale.
+        // mDNS publishes the current TLS/ADB port; use it as a fallback.
+        if !succeeded {
+            for address in await mdnsWirelessAddresses() where !attempted.contains(address)
+                && !parsed.contains(where: { $0.serial == address }) {
+                let last = lastReconnect[address] ?? .distantPast
+                guard Date().timeIntervalSince(last) > 20 else { continue }
+                lastReconnect[address] = Date()
+                guard let result = try? await adb.run(["connect", address], timeout: 8) else { continue }
+                let text = result.messages.trimmed
+                AppLog.write("wireless mdns connect \(address): \(text.isEmpty ? "no output" : text)")
+                if text.lowercased().contains("connected to") || text.lowercased().contains("already connected") {
+                    succeeded = true
+                }
+            }
+        }
         return succeeded
+    }
+
+    private func mdnsWirelessAddresses() async -> [String] {
+        guard let result = try? await adb.run(["mdns", "services"], timeout: 12) else { return [] }
+        var tls: [String] = []
+        var plain: [String] = []
+        for line in result.output.components(separatedBy: .newlines) {
+            let trimmed = line.trimmed
+            guard trimmed.contains("_adb-tls-connect._tcp") || trimmed.contains("_adb._tcp") else { continue }
+            let tokens = trimmed.split(separator: " ").map(String.init)
+            guard let address = tokens.last, address.contains(":") else { continue }
+            if trimmed.contains("_adb-tls-connect._tcp") { tls.append(address) } else { plain.append(address) }
+        }
+        return tls + plain
     }
 
     /// The preferred online device for the current connection preference.
