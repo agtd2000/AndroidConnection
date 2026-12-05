@@ -77,20 +77,16 @@ final class ScrcpyVideo {
             }
         )
 
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        guard let videoFD = connectToVideo() else {
+        // Over Wi-Fi, the server can need substantially longer than the
+        // first few hundred milliseconds to initialise. ADB's forward
+        // listener accepts the TCP connection even before the server's
+        // abstract socket exists, so a successful connect is not proof that
+        // the video socket is ready. Retry the connect + dummy-byte read as
+        // one operation until the server actually writes its first byte.
+        guard let videoFD = connectToVideoWithDummy() else {
+            AppLog.write("video connect failed port=\(port) scid=\(hexScid) stderr=\((stream?.stderrText ?? "").suffix(1200))")
             throw VideoError.connectFailed
         }
-
-        var dummy: UInt8 = 0
-        var timeout = timeval(tv_sec: 3, tv_usec: 0)
-        setsockopt(videoFD, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-        guard read(videoFD, &dummy, 1) == 1 else {
-            close(videoFD)
-            throw VideoError.connectFailed
-        }
-        var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
-        setsockopt(videoFD, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
 
         // The control socket is the second connection accepted by the server.
         var controlFD: Int32?
@@ -183,8 +179,8 @@ final class ScrcpyVideo {
     }
 
     private func serverExited(_ code: Int32) {
+        AppLog.write("video server exit code=\(code) running=\(running) stderr=\((stream?.stderrText ?? "").suffix(1200))")
         guard running else { return }
-        AppLog.write("video server exit code=\(code) stderr=\((stream?.stderrText ?? "").suffix(300))")
         onStatus?("视频服务已退出（\(code)）")
         stop()
         onExit?(code)
@@ -205,10 +201,19 @@ final class ScrcpyVideo {
         }
     }
 
-    private func connectToVideo() -> Int32? {
-        for _ in 0..<80 {
+    private func connectToVideoWithDummy() -> Int32? {
+        for _ in 0..<100 {
             if let fd = Self.connect(port: port) {
-                return fd
+                var dummy: UInt8 = 0
+                var timeout = timeval(tv_sec: 0, tv_usec: 250_000)
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+                let received = read(fd, &dummy, 1)
+                if received == 1 {
+                    var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
+                    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
+                    return fd
+                }
+                close(fd)
             }
             usleep(100_000)
         }

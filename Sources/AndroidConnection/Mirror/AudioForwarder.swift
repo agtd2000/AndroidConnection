@@ -98,28 +98,29 @@ final class AudioForwarder {
             // before the server accepts it.
             try? await Task.sleep(nanoseconds: 800_000_000)
 
-            var connected: Int32?
-            for _ in 0..<80 {
+            // ADB accepts the forwarded TCP connection before scrcpy's
+            // abstract socket is necessarily listening. Treat connect and
+            // the dummy-byte read as one retryable unit, otherwise a slower
+            // Wi-Fi server handshake looks like a permanent failure.
+            var connectedFD: Int32?
+            for _ in 0..<100 {
                 if let fd = Self.connect(port: port) {
-                    connected = fd
-                    break
+                    var dummy: UInt8 = 0
+                    var timeout = timeval(tv_sec: 0, tv_usec: 250_000)
+                    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+                    if read(fd, &dummy, 1) == 1 {
+                        var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
+                        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
+                        connectedFD = fd
+                        break
+                    }
+                    close(fd)
                 }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            guard let fd = connected else {
+            guard let fd = connectedFD else {
                 throw AudioError.connectFailed
             }
-            // Consume the single dummy byte written once the server has
-            // accepted the audio socket. This validates the connection.
-            var dummy: UInt8 = 0
-            var timeout = timeval(tv_sec: 3, tv_usec: 0)
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            guard read(fd, &dummy, 1) == 1 else {
-                close(fd)
-                throw AudioError.connectFailed
-            }
-            var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
             socketFD = fd
 
             try startEngine()
