@@ -33,6 +33,12 @@ final class DeviceStore: ObservableObject {
     private var isFetchingDetails = false
     private var lastReconnect: [String: Date] = [:]
     private var lastRecovery = Date.distantPast
+    private var emptyPolls = 0
+    /// Exponential delay between automatic adb server restarts. Restarting
+    /// adb is disruptive: doing it every few seconds can tear down a working
+    /// Wi-Fi transport before `adb connect` finishes and can make a marginal
+    /// USB 2.0 link look like it is constantly disconnecting.
+    private var recoveryBackoff: TimeInterval = 60
     private var isRefreshing = false
     private var nameFetching: Set<String> = []
     private var nameAttempted: Set<String> = []
@@ -97,29 +103,46 @@ final class DeviceStore: ObservableObject {
         do {
             var result = try await adb.run(["devices", "-l"], timeout: 15)
             var parsed = Self.parseDevices(result.output)
+            var wirelessSucceeded = false
 
-            if parsed.isEmpty, Date().timeIntervalSince(lastRecovery) > 6 {
-                lastRecovery = Date()
-                // `start-server` does not clear a dead USB transport. Xiaomi
-                // re-enumerates the port but adb keeps the old transport and
-                // reports no devices forever; only a full server restart makes
-                // it enumerate the reconnected phone again.
-                AppLog.write("adb recovery: restarting server")
-                try? await adb.restartServer()
-                result = try await adb.run(["devices", "-l"], timeout: 15)
-                parsed = Self.parseDevices(result.output)
+            // Try Wi-Fi first. `adb connect` needs a live adb server; killing
+            // the server before this step was why a saved wireless device
+            // could never finish connecting when USB was absent.
+            if settings.autoConnect, !connectionPaused {
+                wirelessSucceeded = await reconnectSavedWirelessDevices(parsed: parsed)
+                if !settings.savedDevices.isEmpty {
+                    result = try await adb.run(["devices", "-l"], timeout: 15)
+                    parsed = Self.parseDevices(result.output)
+                }
             }
 
-            if settings.autoConnect, !connectionPaused {
-                for saved in settings.savedDevices where !parsed.contains(where: { $0.serial == saved.address }) {
-                    let last = lastReconnect[saved.address] ?? .distantPast
-                    guard Date().timeIntervalSince(last) > 20 else { continue }
-                    lastReconnect[saved.address] = Date()
-                    _ = try? await adb.run(["connect", saved.address], timeout: 8)
+            if parsed.isEmpty {
+                emptyPolls += 1
+                // Retry a few times before the disruptive server restart. A
+                // single empty poll can be a transient USB re-enumeration.
+                let shouldRestart = !connectionPaused
+                    && !wirelessSucceeded
+                    && emptyPolls >= 5
+                    && Date().timeIntervalSince(lastRecovery) >= recoveryBackoff
+                if shouldRestart {
+                    lastRecovery = Date()
+                    let delay = Int(recoveryBackoff)
+                    AppLog.write("adb recovery: restarting server backoff=\(delay)s")
+                    try? await adb.restartServer()
+                    result = try await adb.run(["devices", "-l"], timeout: 15)
+                    parsed = Self.parseDevices(result.output)
+                    recoveryBackoff = min(300, recoveryBackoff * 2)
+
+                    if settings.autoConnect, !connectionPaused, parsed.isEmpty {
+                        _ = await reconnectSavedWirelessDevices(parsed: parsed)
+                        if !settings.savedDevices.isEmpty {
+                            parsed = Self.parseDevices((try? await adb.run(["devices", "-l"], timeout: 15))?.output ?? result.output)
+                        }
+                    }
                 }
-                if !settings.savedDevices.isEmpty {
-                    parsed = Self.parseDevices((try? await adb.run(["devices", "-l"], timeout: 15))?.output ?? result.output)
-                }
+            } else {
+                emptyPolls = 0
+                recoveryBackoff = 60
             }
 
             devices = parsed
@@ -134,16 +157,23 @@ final class DeviceStore: ObservableObject {
 
             if parsed.isEmpty {
                 // Keep the previous selection across transient USB re-enumerations.
-            } else if let serial = selectedSerial,
-                      parsed.contains(where: { $0.serial == serial && $0.isReady }) {
-                // Keep the current ready selection; offline devices fall through
-                // to the preferred ready device (e.g. Wi-Fi drops, USB remains).
-            } else if !connectionPaused, let preferred = preferredDevice(in: parsed) {
-                // Do not attach a device that is still on the lock screen or
-                // has its screen off. The user can unlock it and press the
-                // connect button in the connection sheet.
-                if await isDeviceUnlocked(serial: preferred.serial) == true {
-                    selectedSerial = preferred.serial
+            } else {
+                let current = selectedSerial.flatMap { serial in
+                    parsed.first(where: { $0.serial == serial && $0.isReady })
+                }
+                let preferred = preferredDevice(in: parsed)
+                let matchesPreference = settings.connectionPreference == .auto
+                    || current?.connection == preferred?.connection
+                if current != nil, matchesPreference {
+                    // Keep the current ready selection; offline devices fall
+                    // through to the preferred ready device.
+                } else if !connectionPaused, let preferred {
+                    // Do not attach a device that is still on the lock screen
+                    // or has its screen off.
+                    if await isDeviceUnlocked(serial: preferred.serial) == true {
+                        selectedSerial = preferred.serial
+                        AppLog.write("preferred connection=\(settings.connectionPreference.rawValue) selected=\(preferred.serial)")
+                    }
                 }
             }
         } catch {
@@ -202,6 +232,30 @@ final class DeviceStore: ObservableObject {
             }
             AppLog.write("details failed serial=\(device.serial) error=\(error.localizedDescription)")
         }
+    }
+
+    /// Reconnect saved Wi-Fi endpoints, with a short per-address backoff and
+    /// diagnostics. Returns true when adb reported a successful connect; the
+    /// caller then gives the transport a poll to appear instead of restarting
+    /// the whole adb server immediately.
+    private func reconnectSavedWirelessDevices(parsed: [AndroidDevice]) async -> Bool {
+        var succeeded = false
+        for saved in settings.savedDevices where !parsed.contains(where: { $0.serial == saved.address }) {
+            let last = lastReconnect[saved.address] ?? .distantPast
+            guard Date().timeIntervalSince(last) > 20 else { continue }
+            lastReconnect[saved.address] = Date()
+            do {
+                let result = try await adb.run(["connect", saved.address], timeout: 8)
+                let text = result.messages.trimmed
+                AppLog.write("wireless connect \(saved.address): \(text.isEmpty ? "no output" : text)")
+                if text.lowercased().contains("connected to") || text.lowercased().contains("already connected") {
+                    succeeded = true
+                }
+            } catch {
+                AppLog.write("wireless connect \(saved.address) failed: \(error.localizedDescription)")
+            }
+        }
+        return succeeded
     }
 
     /// The preferred online device for the current connection preference.
@@ -317,16 +371,17 @@ final class DeviceStore: ObservableObject {
 
             let unlockState = await isDeviceUnlocked(serial: target)
             guard unlockState == true else {
-                connectionPaused = true
-                if selectedSerial != target {
-                    _ = try? await adb.run(["disconnect", target], timeout: 10)
-                }
+                // Keep the TCP transport alive. Disconnecting here made a
+                // perfectly healthy wireless connection look broken whenever
+                // the phone happened to be locked; the next refresh can attach
+                // it as soon as the phone is unlocked.
+                connectionPaused = false
                 await refresh()
                 let message = unlockState == false
-                    ? "手机尚未解锁，请先解锁手机再连接。"
-                    : "无法确认手机解锁状态，已取消连接。请解锁后重试。"
+                    ? "无线调试已连接，但手机尚未解锁。请解锁手机后重试。"
+                    : "无线调试已连接，但无法确认手机解锁状态。请解锁后重试。"
                 banner = message
-                AppLog.write("wireless connect blocked target=\(target) unlocked=\(unlockState.map(String.init) ?? "unknown")")
+                AppLog.write("wireless connected but locked target=\(target) unlocked=\(unlockState.map(String.init) ?? "unknown")")
                 return message
             }
 
@@ -371,6 +426,10 @@ final class DeviceStore: ObservableObject {
                 banner = message
                 return message
             }
+            // `adb tcpip` restarts adbd on the phone. Give it a moment before
+            // querying the interface and opening the TCP transport, otherwise
+            // the first connect attempt can race the restart and fail.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             let ip = await wifiAddress(serial: serial)
             guard !ip.isEmpty else {
                 let message = "已在 USB 连接上开启 5555 端口，但未读取到 Wi-Fi IP。请确认手机与 Mac 在同一网络。"
@@ -380,8 +439,27 @@ final class DeviceStore: ObservableObject {
             let address = "\(ip):5555"
             settings.remember(address: address, name: address)
             savedDevices = settings.savedDevices
-            _ = try? await adb.run(["connect", address], timeout: 25)
+
+            var lastConnectMessage = ""
+            var connected = false
+            for attempt in 0..<3 {
+                let result = try? await adb.run(["connect", address], timeout: 12)
+                lastConnectMessage = result?.messages.trimmed ?? ""
+                AppLog.write("enable wireless connect \(address) attempt=\(attempt + 1): \(lastConnectMessage.isEmpty ? "no output" : lastConnectMessage)")
+                let lower = lastConnectMessage.lowercased()
+                if lower.contains("connected to") || lower.contains("already connected") {
+                    connected = true
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
             await refresh()
+            guard connected else {
+                let detail = lastConnectMessage.isEmpty ? "无返回信息" : lastConnectMessage
+                let message = "已在 USB 上开启 5555 端口，但无线连接失败：\(detail)。请确认手机与 Mac 在同一网络后重试。"
+                banner = message
+                return message
+            }
             let message = "无线调试已开启：\(address)。现在可以拔掉数据线。"
             banner = message
             return message
