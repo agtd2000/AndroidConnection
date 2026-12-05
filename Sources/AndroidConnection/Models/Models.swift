@@ -280,6 +280,7 @@ enum MouseButtonAction: String, CaseIterable, Codable, Identifiable {
     case back
     case home
     case recents
+    case longPress
     case none
 
     var id: String { rawValue }
@@ -289,6 +290,7 @@ enum MouseButtonAction: String, CaseIterable, Codable, Identifiable {
         case .back: return "返回"
         case .home: return "主页"
         case .recents: return "多任务"
+        case .longPress: return "长按"
         case .none: return "无操作"
         }
     }
@@ -298,6 +300,7 @@ enum MouseButtonAction: String, CaseIterable, Codable, Identifiable {
         case .back: return "chevron.backward"
         case .home: return "house"
         case .recents: return "square.on.square"
+        case .longPress: return "hand.tap"
         case .none: return "minus.circle"
         }
     }
@@ -307,7 +310,7 @@ enum MouseButtonAction: String, CaseIterable, Codable, Identifiable {
         case .back: return 4
         case .home: return 3
         case .recents: return 187
-        case .none: return nil
+        case .longPress, .none: return nil
         }
     }
 }
@@ -315,18 +318,41 @@ enum MouseButtonAction: String, CaseIterable, Codable, Identifiable {
 struct MouseMapping: Codable, Equatable {
     var right: MouseButtonAction
     var middle: MouseButtonAction
+    var fourth: MouseButtonAction
+    var fifth: MouseButtonAction
 
-    init(right: MouseButtonAction = .back, middle: MouseButtonAction = .recents) {
+    init(
+        right: MouseButtonAction = .back,
+        middle: MouseButtonAction = .recents,
+        fourth: MouseButtonAction = .back,
+        fifth: MouseButtonAction = .home
+    ) {
         self.right = right
         self.middle = middle
+        self.fourth = fourth
+        self.fifth = fifth
     }
 
     static var defaults: MouseMapping { MouseMapping() }
+
+    private enum CodingKeys: String, CodingKey {
+        case right, middle, fourth, fifth
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        right = try container.decodeIfPresent(MouseButtonAction.self, forKey: .right) ?? .back
+        middle = try container.decodeIfPresent(MouseButtonAction.self, forKey: .middle) ?? .recents
+        fourth = try container.decodeIfPresent(MouseButtonAction.self, forKey: .fourth) ?? .back
+        fifth = try container.decodeIfPresent(MouseButtonAction.self, forKey: .fifth) ?? .home
+    }
 
     func action(for button: MouseButton) -> MouseButtonAction {
         switch button {
         case .right: return right
         case .middle: return middle
+        case .fourth: return fourth
+        case .fifth: return fifth
         }
     }
 }
@@ -334,6 +360,8 @@ struct MouseMapping: Codable, Equatable {
 enum MouseButton: String, CaseIterable, Identifiable {
     case right
     case middle
+    case fourth
+    case fifth
 
     var id: String { rawValue }
 
@@ -341,6 +369,8 @@ enum MouseButton: String, CaseIterable, Identifiable {
         switch self {
         case .right: return "右键"
         case .middle: return "中键"
+        case .fourth: return "第 4 键"
+        case .fifth: return "第 5 键"
         }
     }
 }

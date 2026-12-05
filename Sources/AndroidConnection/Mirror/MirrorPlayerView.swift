@@ -7,8 +7,10 @@ final class MirrorPlayerView: NSView {
     var onSwipe: ((CGPoint, CGPoint) -> Void)?
     var onKeyDown: ((NSEvent) -> Void)?
     var onScroll: ((CGFloat) -> Void)?
-    var onRightClick: (() -> Void)?
-    var onMiddleClick: (() -> Void)?
+    var onRightClick: ((CGPoint?) -> Void)?
+    var onMiddleClick: ((CGPoint?) -> Void)?
+    var onFourthClick: ((CGPoint?) -> Void)?
+    var onFifthClick: ((CGPoint?) -> Void)?
 
     private(set) var videoSize: CGSize = .zero
     private var pressPoint: CGPoint?
@@ -48,15 +50,27 @@ final class MirrorPlayerView: NSView {
             let point = self.convert(event.locationInWindow, from: nil)
             guard self.bounds.contains(point) else { return event }
 
+            let normalizedPoint = self.normalized(point)
             if event.type == .rightMouseDown {
                 self.window?.makeFirstResponder(self)
-                self.onRightClick?()
+                self.onRightClick?(normalizedPoint)
                 return nil
             }
-            if event.type == .otherMouseDown, event.buttonNumber == 2 {
+            if event.type == .otherMouseDown {
                 self.window?.makeFirstResponder(self)
-                self.onMiddleClick?()
-                return nil
+                switch event.buttonNumber {
+                case 2:
+                    self.onMiddleClick?(normalizedPoint)
+                    return nil
+                case 3:
+                    self.onFourthClick?(normalizedPoint)
+                    return nil
+                case 4:
+                    self.onFifthClick?(normalizedPoint)
+                    return nil
+                default:
+                    return event
+                }
             }
             return event
         }
@@ -124,16 +138,24 @@ final class MirrorPlayerView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        onRightClick?()
+        let point = convert(event.locationInWindow, from: nil)
+        onRightClick?(normalized(point))
     }
 
     override func otherMouseDown(with event: NSEvent) {
-        guard event.buttonNumber == 2 else {
+        guard (2...4).contains(event.buttonNumber) else {
             super.otherMouseDown(with: event)
             return
         }
         window?.makeFirstResponder(self)
-        onMiddleClick?()
+        let point = convert(event.locationInWindow, from: nil)
+        let normalizedPoint = normalized(point)
+        switch event.buttonNumber {
+        case 2: onMiddleClick?(normalizedPoint)
+        case 3: onFourthClick?(normalizedPoint)
+        case 4: onFifthClick?(normalizedPoint)
+        default: break
+        }
     }
 
     override func scrollWheel(with event: NSEvent) {

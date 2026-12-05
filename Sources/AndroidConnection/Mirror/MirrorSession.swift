@@ -93,8 +93,10 @@ final class MirrorSession: ObservableObject {
             guard let self else { return }
             self.scroll(direction * self.settings.scrollDirection.multiplier)
         }
-        view.onRightClick = { [weak self] in self?.handleMouseButton(.right) }
-        view.onMiddleClick = { [weak self] in self?.handleMouseButton(.middle) }
+        view.onRightClick = { [weak self] point in self?.handleMouseButton(.right, at: point) }
+        view.onMiddleClick = { [weak self] point in self?.handleMouseButton(.middle, at: point) }
+        view.onFourthClick = { [weak self] point in self?.handleMouseButton(.fourth, at: point) }
+        view.onFifthClick = { [weak self] point in self?.handleMouseButton(.fifth, at: point) }
         view.window?.makeFirstResponder(view)
     }
 
@@ -1080,6 +1082,22 @@ final class MirrorSession: ObservableObject {
         }
     }
 
+    /// Simulate a stationary single-finger touch long enough to open a
+    /// context menu or start a long-press action. `input swipe` with the same
+    /// start/end point injects DOWN, holds for the duration and then injects UP.
+    func longPress(_ normalized: CGPoint) {
+        let point = devicePoint(normalized)
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.adb.shell(
+                "input swipe \(Int(point.x)) \(Int(point.y)) \(Int(point.x)) \(Int(point.y)) 700",
+                serial: self.serial,
+                timeout: 15
+            )
+            AppLog.write("mouse long press x=\(Int(point.x)) y=\(Int(point.y))")
+        }
+    }
+
     func scroll(_ direction: CGFloat) {
         let size = inputSurfaceSize()
         let x = Int(size.width / 2)
@@ -1154,8 +1172,12 @@ final class MirrorSession: ObservableObject {
         }
     }
 
-    private func handleMouseButton(_ button: MouseButton) {
+    private func handleMouseButton(_ button: MouseButton, at point: CGPoint?) {
         let action = settings.mouseMapping.action(for: button)
+        if action == .longPress {
+            if let point { longPress(point) }
+            return
+        }
         guard let code = action.androidKeyCode else { return }
         sendKey(code)
     }

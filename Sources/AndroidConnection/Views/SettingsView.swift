@@ -3,7 +3,7 @@ import AppKit
 
 enum AppInfo {
     static let name = "AndroidConnection"
-    static let version = "1.2.29"
+    static let version = "1.2.30"
     static let build = "1"
     static let scrcpyServerVersion = "5.0.1"
 }
@@ -245,6 +245,20 @@ struct SettingsContent: View {
                     Text(action.title).tag(action)
                 }
             }
+            HStack(spacing: 12) {
+                Picker("第 4 键", selection: $settings.mouseMapping.fourth) {
+                    ForEach(MouseButtonAction.allCases) { action in
+                        Text(action.title).tag(action)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                Picker("第 5 键", selection: $settings.mouseMapping.fifth) {
+                    ForEach(MouseButtonAction.allCases) { action in
+                        Text(action.title).tag(action)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
             Picker("滚轮方向", selection: $settings.scrollDirection) {
                 ForEach(MouseScrollDirection.allCases) { direction in
                     Text(direction.title).tag(direction)
@@ -258,7 +272,7 @@ struct SettingsContent: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 42, alignment: .trailing)
             }
-            Text("每次滚轮触发的画面滚动距离；数值越小越细腻。左键点击和拖动仍用于手机触控；右键、中键只在投屏画面获得焦点时生效。默认右键返回、中键打开多任务。")
+            Text("每次滚轮触发的画面滚动距离；数值越小越细腻。左键点击和拖动仍用于手机触控；右键、中键、第 4/5 键只在投屏画面获得焦点时生效。选择“长按”时会在当前鼠标位置模拟约 0.7 秒的单指长按，适合打开菜单或选择文字。默认右键返回、中键多任务、第 4 键返回、第 5 键主页。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             HStack {
