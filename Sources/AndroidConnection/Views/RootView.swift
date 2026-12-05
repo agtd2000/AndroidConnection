@@ -37,6 +37,7 @@ struct RootView: View {
             // Do not leave the phone physically powered off or its temporary
             // auto-lock timeout behind after quit.
             DeviceAwakeController.shared.restoreNow()
+            QRPairingViewModel.stopActive()
             model.mirror?.stop()
         }
     }

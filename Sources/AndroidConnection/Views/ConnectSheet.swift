@@ -53,7 +53,15 @@ struct ConnectSheet: View {
             .padding(.horizontal, 22)
             .padding(.vertical, 12)
         }
-        .frame(width: 580, height: 620)
+        .frame(width: 580, height: 650)
+        .sheet(isPresented: $vm.showQRCodePairing) {
+            QRPairingView()
+                .environmentObject(devices)
+        }
+        .onDisappear {
+            QRPairingViewModel.stopActive()
+            devices.endQRCodePairing()
+        }
         .task {
             await devices.refresh()
             if vm.host.isEmpty, let ip = devices.details?.ipAddress, !ip.isEmpty {
@@ -337,6 +345,14 @@ struct ConnectSheet: View {
                     Text("配对码配对")
                         .font(.callout.weight(.semibold))
                     Spacer()
+                    Button {
+                        vm.showQRCodePairing = true
+                    } label: {
+                        Label("二维码配对", systemImage: "qrcode")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
                     Text("Android 11+")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -458,4 +474,5 @@ final class ConnectViewModel: ObservableObject {
     @Published var pairCode = ""
     @Published var message: String?
     @Published var busy = false
+    @Published var showQRCodePairing = false
 }

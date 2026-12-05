@@ -3,7 +3,7 @@ import AppKit
 
 enum AppInfo {
     static let name = "AndroidConnection"
-    static let version = "1.2.25"
+    static let version = "1.2.26"
     static let build = "1"
     static let scrcpyServerVersion = "5.0.1"
 }
@@ -310,7 +310,7 @@ struct SettingsContent: View {
 
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "连接与 ADB", subtitle: "USB / Wi-Fi 优先级与备用端口")
+            SectionHeader(title: "连接与 ADB", subtitle: "同时连接时选择自动、优先或仅使用某种传输")
 
             Picker("同时连接时优先使用", selection: $settings.connectionPreference) {
                 ForEach(ConnectionPreference.allCases) { preference in
@@ -326,7 +326,7 @@ struct SettingsContent: View {
                 Text("5038（备用）").tag(5038)
                 Text("5039（备用）").tag(5039)
             }
-            Text("切换端口会重启本应用的 ADB 服务。USB 设备同一时刻只能被一个 adb server 占用；若 5037 已被 Android Studio 等程序使用，请先退出对方或将本应用切到备用端口。")
+            Text("切换端口会重启本应用的 ADB 服务。USB 设备同一时刻只能被一个 adb server 占用；若 5037 已被 Android Studio 等程序使用，请先退出对方或将本应用切到备用端口。“仅 USB / 仅 Wi-Fi”会忽略另一种传输，不会再自动连接它。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }

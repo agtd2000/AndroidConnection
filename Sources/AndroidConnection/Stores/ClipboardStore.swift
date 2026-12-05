@@ -14,7 +14,11 @@ final class ClipboardStore: ObservableObject {
         }
     }
     @Published private(set) var history: [String] = []
+    @Published private(set) var attachments: [URL] = []
+    @Published private(set) var isTransferring = false
+    @Published var transferStatus: String?
 
+    private var temporaryAttachments: Set<URL> = []
     private let adb = ADB.shared
     private let settings: SettingsStore
     private let control: ScrcpyControl?
@@ -65,6 +69,158 @@ final class ClipboardStore: ObservableObject {
             }
         } catch {
             statusMessage = error.localizedDescription
+        }
+    }
+
+
+    /// Add files chosen by the user. Directories are intentionally ignored:
+    /// the clipboard hand-off is for single files and images, while the file
+    /// manager keeps folder upload semantics.
+    func addAttachments(_ urls: [URL], temporary: Bool = false) {
+        var added = 0
+        for url in urls {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                  !isDirectory.boolValue else { continue }
+            if !attachments.contains(url) {
+                attachments.append(url)
+                added += 1
+            }
+            if temporary { temporaryAttachments.insert(url) }
+        }
+        if added > 0 {
+            transferStatus = "已加入 \(added) 个文件，点击“发送到手机”"
+        }
+    }
+
+    func removeAttachment(_ url: URL) {
+        attachments.removeAll { $0 == url }
+        if temporaryAttachments.remove(url) != nil {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func clearAttachments() {
+        for url in temporaryAttachments {
+            try? FileManager.default.removeItem(at: url)
+        }
+        temporaryAttachments.removeAll()
+        attachments.removeAll()
+        transferStatus = nil
+    }
+
+    /// Read an image (PNG/TIFF) from the Mac pasteboard, write it to a temp
+    /// PNG and queue it for transfer.
+    @discardableResult
+    func addPastedImage() -> Bool {
+        let pasteboard = NSPasteboard.general
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [NSURL],
+           !urls.isEmpty {
+            addAttachments(urls.map { $0 as URL })
+            return true
+        }
+        if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
+           addImageData(data) {
+            return true
+        }
+        if let image = pasteboard.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage {
+            return addImage(image: image)
+        }
+        transferStatus = "Mac 剪贴板中没有图片或文件"
+        return false
+    }
+
+    @discardableResult
+    func addImageData(_ data: Data, suggestedName: String? = nil) -> Bool {
+        guard let image = NSImage(data: data) else { return false }
+        return addImage(image: image, suggestedName: suggestedName)
+    }
+
+    @discardableResult
+    func addImage(image: NSImage, suggestedName: String? = nil) -> Bool {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            transferStatus = "无法读取这张图片"
+            return false
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AndroidConnectionClipboard", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let name = suggestedName ?? "Clipboard-\(formatter.string(from: Date())).png"
+        let url = folder.appendingPathComponent(name)
+        do {
+            try png.write(to: url, options: .atomic)
+        } catch {
+            transferStatus = "保存临时图片失败：\(error.localizedDescription)"
+            return false
+        }
+        addAttachments([url], temporary: true)
+        return true
+    }
+
+    /// Files dropped onto the clipboard window are sent immediately, matching
+    /// the file manager's drag-and-drop behaviour.
+    func sendDropped(_ urls: [URL]) async {
+        addAttachments(urls)
+        await sendAttachments()
+    }
+
+    func sendAttachments() async {
+        guard !attachments.isEmpty, !isTransferring else { return }
+        isTransferring = true
+        defer { isTransferring = false }
+        transferStatus = "正在发送 0/\(attachments.count)…"
+        let folder = "/sdcard/Download"
+        _ = try? await adb.shell("mkdir -p \(ADB.quote(folder))", serial: serial, timeout: 15)
+
+        var failures: [String] = []
+        var sent = 0
+        for (index, url) in attachments.enumerated() {
+            if settings.hideDSStore, url.lastPathComponent == ".DS_Store" { continue }
+            transferStatus = "正在发送 \(index + 1)/\(attachments.count)：\(url.lastPathComponent)"
+            do {
+                let result = try await adb.run(
+                    ["push", url.path, folder + "/"],
+                    serial: serial,
+                    timeout: 900
+                )
+                if result.succeeded {
+                    let remote = "\(folder)/\(url.lastPathComponent)"
+                    // `adb push` can return success while the destination is
+                    // not writable; verify the file is actually present before
+                    // reporting it as sent.
+                    let check = try? await adb.shell("ls -l \(ADB.quote(remote))", serial: serial, timeout: 15)
+                    if check?.succeeded == true {
+                        sent += 1
+                        let scan = "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d \(ADB.quote("file://" + remote)) >/dev/null 2>&1"
+                        _ = try? await adb.shell(scan, serial: serial, timeout: 10)
+                        AppLog.write("clipboard pushed \(url.lastPathComponent) -> \(remote)")
+                    } else {
+                        failures.append("\(url.lastPathComponent)：adb push 成功但手机 Download 中未找到文件")
+                    }
+                } else {
+                    let message = result.messages.trimmed
+                    if !message.lowercased().contains("skipped") {
+                        failures.append("\(url.lastPathComponent)：\(message.isEmpty ? "adb push 失败" : message)")
+                    }
+                }
+            } catch {
+                failures.append("\(url.lastPathComponent)：\(error.localizedDescription)")
+            }
+        }
+
+        if failures.isEmpty {
+            transferStatus = "已发送 \(sent) 个文件到手机 Download"
+            for url in attachments { if temporaryAttachments.contains(url) { try? FileManager.default.removeItem(at: url) } }
+            temporaryAttachments.removeAll()
+            attachments.removeAll()
+            AppLog.write("clipboard files sent count=\(sent)")
+        } else {
+            transferStatus = "部分文件发送失败：\(failures.prefix(2).joined(separator: "；"))"
+            AppLog.write("clipboard files failed: \(failures.joined(separator: " | "))")
         }
     }
 

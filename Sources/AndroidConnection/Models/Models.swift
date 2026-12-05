@@ -37,6 +37,8 @@ enum ConnectionPreference: String, CaseIterable, Identifiable {
     case auto
     case usb
     case wifi
+    case usbOnly
+    case wifiOnly
 
     var id: String { rawValue }
 
@@ -45,14 +47,31 @@ enum ConnectionPreference: String, CaseIterable, Identifiable {
         case .auto: return "自动"
         case .usb: return "优先 USB"
         case .wifi: return "优先 Wi-Fi"
+        case .usbOnly: return "仅 USB"
+        case .wifiOnly: return "仅 Wi-Fi"
         }
     }
 
     var detail: String {
         switch self {
         case .auto: return "按 adb 返回顺序选择第一台在线设备"
-        case .usb: return "同时在线时优先使用 USB 连接"
-        case .wifi: return "同时在线时优先使用无线连接"
+        case .usb: return "同时在线时优先使用 USB，USB 不可用时回退到无线"
+        case .wifi: return "同时在线时优先使用无线，无线不可用时回退到 USB"
+        case .usbOnly: return "只连接 USB 设备，忽略无线调试；适合 USB 2.0 稳定连接或隔离网络调试"
+        case .wifiOnly: return "只连接无线设备，忽略 USB；适合拔线后长时间使用或避免 USB 掉线"
+        }
+    }
+
+    /// Whether automatic Wi-Fi reconnects are allowed for this preference.
+    var allowsWireless: Bool { self != .usbOnly }
+    /// Whether USB devices may be selected for this preference.
+    var allowsUSB: Bool { self != .wifiOnly }
+    var isExclusive: Bool { self == .usbOnly || self == .wifiOnly }
+
+    func allows(_ connection: AndroidDevice.Connection) -> Bool {
+        switch connection {
+        case .usb: return allowsUSB
+        case .wifi: return allowsWireless
         }
     }
 }
