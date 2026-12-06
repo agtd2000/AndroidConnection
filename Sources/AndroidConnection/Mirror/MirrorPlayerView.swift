@@ -7,13 +7,24 @@ final class MirrorPlayerView: NSView {
     var onSwipe: ((CGPoint, CGPoint) -> Void)?
     var onKeyDown: ((NSEvent) -> Void)?
     var onScroll: ((CGFloat) -> Void)?
-    var onRightClick: ((CGPoint?) -> Void)?
-    var onMiddleClick: ((CGPoint?) -> Void)?
+    /// Right / middle buttons report a gesture when released: the flag marks
+    /// a long press (hold >= threshold) and the interval is the held seconds.
+    var onRightGesture: ((CGPoint?, Bool, TimeInterval) -> Void)?
+    var onMiddleGesture: ((CGPoint?, Bool, TimeInterval) -> Void)?
     var onFourthClick: ((CGPoint?) -> Void)?
     var onFifthClick: ((CGPoint?) -> Void)?
 
+    private struct HeldPress {
+        let point: CGPoint?
+        let start: TimeInterval
+    }
+
+    static let longPressThreshold: TimeInterval = 0.5
+
     private(set) var videoSize: CGSize = .zero
     private var pressPoint: CGPoint?
+    private var heldRight: HeldPress?
+    private var heldMiddle: HeldPress?
     private var scrollAccumulator: CGFloat = 0
     private var mouseMonitor: Any?
     private var keyMonitor: Any?
@@ -45,34 +56,47 @@ final class MirrorPlayerView: NSView {
         super.viewDidMoveToWindow()
         removeEventMonitors()
         guard window != nil else { return }
-        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .otherMouseDown]) { [weak self] event in
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.rightMouseDown, .otherMouseDown, .rightMouseUp, .otherMouseUp]
+        ) { [weak self] event in
             guard let self, event.window === self.window else { return event }
-            let point = self.convert(event.locationInWindow, from: nil)
-            guard self.bounds.contains(point) else { return event }
-
-            let normalizedPoint = self.normalized(point)
-            if event.type == .rightMouseDown {
+            switch event.type {
+            case .rightMouseDown:
+                let point = self.convert(event.locationInWindow, from: nil)
+                guard self.bounds.contains(point) else { return event }
                 self.window?.makeFirstResponder(self)
-                self.onRightClick?(normalizedPoint)
+                self.heldRight = HeldPress(point: self.normalized(point), start: Self.now())
                 return nil
-            }
-            if event.type == .otherMouseDown {
+            case .rightMouseUp:
+                guard let held = self.heldRight else { return event }
+                self.heldRight = nil
+                self.finishGesture(held: held, handler: self.onRightGesture)
+                return nil
+            case .otherMouseDown:
+                let point = self.convert(event.locationInWindow, from: nil)
+                guard self.bounds.contains(point) else { return event }
                 self.window?.makeFirstResponder(self)
                 switch event.buttonNumber {
                 case 2:
-                    self.onMiddleClick?(normalizedPoint)
+                    self.heldMiddle = HeldPress(point: self.normalized(point), start: Self.now())
                     return nil
                 case 3:
-                    self.onFourthClick?(normalizedPoint)
+                    self.onFourthClick?(self.normalized(point))
                     return nil
                 case 4:
-                    self.onFifthClick?(normalizedPoint)
+                    self.onFifthClick?(self.normalized(point))
                     return nil
                 default:
                     return event
                 }
+            case .otherMouseUp:
+                guard event.buttonNumber == 2, let held = self.heldMiddle else { return event }
+                self.heldMiddle = nil
+                self.finishGesture(held: held, handler: self.onMiddleGesture)
+                return nil
+            default:
+                return event
             }
-            return event
         }
 
         // Arrow keys must keep working after clicking a phone app icon: the
@@ -103,6 +127,22 @@ final class MirrorPlayerView: NSView {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        heldRight = nil
+        heldMiddle = nil
+    }
+
+    private func finishGesture(
+        held: HeldPress,
+        handler: ((CGPoint?, Bool, TimeInterval) -> Void)?
+    ) {
+        // NSEvent.timestamp is 0 for synthetic events, so measure against the
+        // system clock at delivery; input dispatch latency is only a few ms.
+        let duration = max(0, Self.now() - held.start)
+        handler?(held.point, duration >= Self.longPressThreshold, duration)
+    }
+
+    private static func now() -> TimeInterval {
+        ProcessInfo.processInfo.systemUptime
     }
 
     func display(_ pixelBuffer: CVPixelBuffer, size: CGSize) {
@@ -137,25 +177,45 @@ final class MirrorPlayerView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        // Normally the local monitor consumes this event; the override keeps
+        // gesture tracking correct if the monitor is unavailable.
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
-        onRightClick?(normalized(point))
+        heldRight = HeldPress(point: normalized(point), start: Self.now())
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        guard let held = heldRight else { return }
+        heldRight = nil
+        finishGesture(held: held, handler: onRightGesture)
     }
 
     override func otherMouseDown(with event: NSEvent) {
-        guard (2...4).contains(event.buttonNumber) else {
+        switch event.buttonNumber {
+        case 2:
+            window?.makeFirstResponder(self)
+            let point = convert(event.locationInWindow, from: nil)
+            heldMiddle = HeldPress(point: normalized(point), start: Self.now())
+        case 3:
+            window?.makeFirstResponder(self)
+            let point = convert(event.locationInWindow, from: nil)
+            onFourthClick?(normalized(point))
+        case 4:
+            window?.makeFirstResponder(self)
+            let point = convert(event.locationInWindow, from: nil)
+            onFifthClick?(normalized(point))
+        default:
             super.otherMouseDown(with: event)
+        }
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        guard event.buttonNumber == 2, let held = heldMiddle else {
+            super.otherMouseUp(with: event)
             return
         }
-        window?.makeFirstResponder(self)
-        let point = convert(event.locationInWindow, from: nil)
-        let normalizedPoint = normalized(point)
-        switch event.buttonNumber {
-        case 2: onMiddleClick?(normalizedPoint)
-        case 3: onFourthClick?(normalizedPoint)
-        case 4: onFifthClick?(normalizedPoint)
-        default: break
-        }
+        heldMiddle = nil
+        finishGesture(held: held, handler: onMiddleGesture)
     }
 
     override func scrollWheel(with event: NSEvent) {

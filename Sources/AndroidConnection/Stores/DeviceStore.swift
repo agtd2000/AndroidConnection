@@ -22,9 +22,6 @@ final class DeviceStore: ObservableObject {
     @Published private(set) var savedDevices: [SavedWirelessDevice] = []
     @Published private(set) var discoveredServices: [DiscoveredService] = []
     @Published private(set) var isBusy = false
-    /// True while `adb pair --qr` owns the pairing handshake. The periodic
-    /// refresh must not kill the adb server during this window.
-    @Published private(set) var pairingActive = false
     @Published var banner: String?
     @Published var lastError: String?
 
@@ -117,7 +114,7 @@ final class DeviceStore: ObservableObject {
             // Try Wi-Fi first. `adb connect` needs a live adb server; killing
             // the server before this step was why a saved wireless device
             // could never finish connecting when USB was absent.
-            if settings.autoConnect, !connectionPaused, !pairingActive,
+            if settings.autoConnect, !connectionPaused,
                settings.connectionPreference.allowsWireless {
                 wirelessSucceeded = await reconnectSavedWirelessDevices(parsed: parsed)
                 if !settings.savedDevices.isEmpty {
@@ -132,7 +129,7 @@ final class DeviceStore: ObservableObject {
             if wifiReady || wirelessSucceeded {
                 wirelessFailures = 0
                 wirelessRecoveryBackoff = 60
-            } else if wantsWireless, settings.autoConnect, !connectionPaused, !pairingActive {
+            } else if wantsWireless, settings.autoConnect, !connectionPaused {
                 wirelessFailures += 1
             }
 
@@ -143,7 +140,6 @@ final class DeviceStore: ObservableObject {
             let needsWirelessRecovery = wantsWireless
                 && settings.autoConnect
                 && !connectionPaused
-                && !pairingActive
                 && !wifiReady
                 && !wirelessSucceeded
                 && wirelessFailures >= 2
@@ -157,7 +153,7 @@ final class DeviceStore: ObservableObject {
                 parsed = Self.parseDevices(result.output)
                 wirelessFailures = 0
                 wirelessRecoveryBackoff = min(300, wirelessRecoveryBackoff * 2)
-                if settings.autoConnect, !connectionPaused, !pairingActive {
+                if settings.autoConnect, !connectionPaused {
                     _ = await reconnectSavedWirelessDevices(parsed: parsed)
                     if !settings.savedDevices.isEmpty {
                         parsed = Self.parseDevices((try? await adb.run(["devices", "-l"], timeout: 15))?.output ?? result.output)
@@ -170,7 +166,6 @@ final class DeviceStore: ObservableObject {
                 // Retry a few times before the disruptive server restart. A
                 // single empty poll can be a transient USB re-enumeration.
                 let shouldRestart = !connectionPaused
-                    && !pairingActive
                     && !wirelessSucceeded
                     && emptyPolls >= 5
                     && Date().timeIntervalSince(lastRecovery) >= recoveryBackoff
@@ -183,7 +178,7 @@ final class DeviceStore: ObservableObject {
                     parsed = Self.parseDevices(result.output)
                     recoveryBackoff = min(300, recoveryBackoff * 2)
 
-                    if settings.autoConnect, !connectionPaused, !pairingActive,
+                    if settings.autoConnect, !connectionPaused,
                        settings.connectionPreference.allowsWireless, parsed.isEmpty {
                         _ = await reconnectSavedWirelessDevices(parsed: parsed)
                         if !settings.savedDevices.isEmpty {
@@ -382,74 +377,6 @@ final class DeviceStore: ObservableObject {
             selectedSerial = preferred.serial
             AppLog.write("connection preference=\(settings.connectionPreference.rawValue) selected=\(preferred.serial)")
         }
-    }
-
-    func beginQRCodePairing() {
-        pairingActive = true
-        connectionPaused = false
-        AppLog.write("qr pairing started")
-    }
-
-    func endQRCodePairing() {
-        pairingActive = false
-        AppLog.write("qr pairing ended")
-    }
-
-    /// After `adb pair --qr` succeeds, discover the newly paired TLS endpoint
-    /// and connect to it. Pairing and connect use different ports, so the
-    /// pairing address itself is only a last-resort candidate.
-    func connectAfterQRCodePairing(pairingReport: String = "") async -> String {
-        // The TLS connect endpoint is sometimes published a moment after the
-        // pairing service acknowledges the scan. Give mDNS a few chances.
-        var addresses: [String] = []
-        for attempt in 0..<3 {
-            await discoverServices()
-            addresses = discoveredServices
-                .filter { $0.name.contains("_adb-tls-connect._tcp") }
-                .map(\.address)
-            if addresses.isEmpty {
-                addresses = discoveredServices.map(\.address)
-            }
-            if !addresses.isEmpty { break }
-            AppLog.write("qr discovery retry=\(attempt + 1) services=\(discoveredServices.count)")
-            try? await Task.sleep(nanoseconds: 900_000_000)
-        }
-        if let reported = Self.firstAddress(in: pairingReport), !addresses.contains(reported) {
-            addresses.append(reported)
-        }
-        guard !addresses.isEmpty else {
-            let message = "配对成功，但没有发现无线调试连接端口。请关闭并重新打开手机的无线调试后，在“无线”页重新扫描。"
-            banner = message
-            return message
-        }
-        var lastMessage = ""
-        for address in addresses {
-            let result = try? await adb.run(["connect", address], timeout: 15)
-            lastMessage = result?.messages.trimmed ?? ""
-            AppLog.write("qr connect \(address): \(lastMessage.isEmpty ? "no output" : lastMessage)")
-            let lower = lastMessage.lowercased()
-            if lower.contains("connected to") || lower.contains("already connected") {
-                settings.remember(address: address, name: address)
-                savedDevices = settings.savedDevices
-                connectionPaused = false
-                await refresh()
-                let message = "二维码配对成功，已连接 \(address)"
-                banner = message
-                return message
-            }
-        }
-        let message = "配对成功，但连接无线调试失败：\(lastMessage.isEmpty ? "无返回信息" : lastMessage)。请在手机上保持无线调试页面打开后重试。"
-        banner = message
-        return message
-    }
-
-    private static func firstAddress(in text: String) -> String? {
-        let pattern = #"[0-9]{1,3}(?:\.[0-9]{1,3}){3}:[0-9]{2,5}"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = regex.firstMatch(in: text, range: range),
-              let matchRange = Range(match.range, in: text) else { return nil }
-        return String(text[matchRange])
     }
 
     /// Whether the phone is unlocked and its screen is awake. `nil` means the

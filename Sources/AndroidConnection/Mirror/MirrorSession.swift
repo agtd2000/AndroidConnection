@@ -93,10 +93,14 @@ final class MirrorSession: ObservableObject {
             guard let self else { return }
             self.scroll(direction * self.settings.scrollDirection.multiplier)
         }
-        view.onRightClick = { [weak self] point in self?.handleMouseButton(.right, at: point) }
-        view.onMiddleClick = { [weak self] point in self?.handleMouseButton(.middle, at: point) }
-        view.onFourthClick = { [weak self] point in self?.handleMouseButton(.fourth, at: point) }
-        view.onFifthClick = { [weak self] point in self?.handleMouseButton(.fifth, at: point) }
+        view.onRightGesture = { [weak self] point, isLong, held in
+            self?.handleMouseGesture(isLong ? .rightLong : .right, at: point, held: held)
+        }
+        view.onMiddleGesture = { [weak self] point, isLong, held in
+            self?.handleMouseGesture(isLong ? .middleLong : .middle, at: point, held: held)
+        }
+        view.onFourthClick = { [weak self] point in self?.handleMouseGesture(.fourth, at: point, held: 0) }
+        view.onFifthClick = { [weak self] point in self?.handleMouseGesture(.fifth, at: point, held: 0) }
         view.window?.makeFirstResponder(view)
     }
 
@@ -1085,16 +1089,17 @@ final class MirrorSession: ObservableObject {
     /// Simulate a stationary single-finger touch long enough to open a
     /// context menu or start a long-press action. `input swipe` with the same
     /// start/end point injects DOWN, holds for the duration and then injects UP.
-    func longPress(_ normalized: CGPoint) {
+    func longPress(_ normalized: CGPoint, durationMS: Int = 700) {
         let point = devicePoint(normalized)
+        let ms = min(5000, max(400, durationMS))
         Task { [weak self] in
             guard let self else { return }
             _ = try? await self.adb.shell(
-                "input swipe \(Int(point.x)) \(Int(point.y)) \(Int(point.x)) \(Int(point.y)) 700",
+                "input swipe \(Int(point.x)) \(Int(point.y)) \(Int(point.x)) \(Int(point.y)) \(ms)",
                 serial: self.serial,
                 timeout: 15
             )
-            AppLog.write("mouse long press x=\(Int(point.x)) y=\(Int(point.y))")
+            AppLog.write("mouse long press x=\(Int(point.x)) y=\(Int(point.y)) ms=\(ms)")
         }
     }
 
@@ -1172,10 +1177,19 @@ final class MirrorSession: ObservableObject {
         }
     }
 
-    private func handleMouseButton(_ button: MouseButton, at point: CGPoint?) {
+    /// Runs the action mapped to a mouse gesture. Long-press gestures that
+    /// map to the device `longPress` action replay the real held duration so
+    /// holding the button longer keeps the finger down longer on the phone.
+    private func handleMouseGesture(_ button: MouseButton, at point: CGPoint?, held: TimeInterval) {
         let action = settings.mouseMapping.action(for: button)
+        AppLog.write("mouse gesture button=\(button.rawValue) action=\(action.rawValue) held=\(String(format: "%.2f", held))s hasPoint=\(point != nil)")
         if action == .longPress {
-            if let point { longPress(point) }
+            guard let point else { return }
+            if button.usesHeldDuration {
+                longPress(point, durationMS: Int(held * 1000))
+            } else {
+                longPress(point)
+            }
             return
         }
         guard let code = action.androidKeyCode else { return }

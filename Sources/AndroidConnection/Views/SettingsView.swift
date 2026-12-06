@@ -3,7 +3,7 @@ import AppKit
 
 enum AppInfo {
     static let name = "AndroidConnection"
-    static let version = "1.2.30"
+    static let version = "1.2.31"
     static let build = "1"
     static let scrcpyServerVersion = "5.0.1"
 }
@@ -235,15 +235,33 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "鼠标映射", subtitle: "投屏画面中的按键与滚轮方向")
 
-            Picker("右键", selection: $settings.mouseMapping.right) {
-                ForEach(MouseButtonAction.allCases) { action in
-                    Text(action.title).tag(action)
+            HStack(spacing: 12) {
+                Picker("右键短按", selection: $settings.mouseMapping.right) {
+                    ForEach(MouseButtonAction.allCases) { action in
+                        Text(action.title).tag(action)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                Picker("右键长按", selection: $settings.mouseMapping.rightLong) {
+                    ForEach(MouseButtonAction.allCases) { action in
+                        Text(action.title).tag(action)
+                    }
+                }
+                .frame(maxWidth: .infinity)
             }
-            Picker("中键", selection: $settings.mouseMapping.middle) {
-                ForEach(MouseButtonAction.allCases) { action in
-                    Text(action.title).tag(action)
+            HStack(spacing: 12) {
+                Picker("中键短按", selection: $settings.mouseMapping.middle) {
+                    ForEach(MouseButtonAction.allCases) { action in
+                        Text(action.title).tag(action)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                Picker("中键长按", selection: $settings.mouseMapping.middleLong) {
+                    ForEach(MouseButtonAction.allCases) { action in
+                        Text(action.title).tag(action)
+                    }
+                }
+                .frame(maxWidth: .infinity)
             }
             HStack(spacing: 12) {
                 Picker("第 4 键", selection: $settings.mouseMapping.fourth) {
@@ -272,7 +290,7 @@ struct SettingsContent: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 42, alignment: .trailing)
             }
-            Text("每次滚轮触发的画面滚动距离；数值越小越细腻。左键点击和拖动仍用于手机触控；右键、中键、第 4/5 键只在投屏画面获得焦点时生效。选择“长按”时会在当前鼠标位置模拟约 0.7 秒的单指长按，适合打开菜单或选择文字。默认右键返回、中键多任务、第 4 键返回、第 5 键主页。")
+            Text("每次滚轮触发的画面滚动距离；数值越小越细腻。左键点击和拖动仍用于手机触控；右键、中键、第 4/5 键只在投屏画面获得焦点时生效。按住超过 0.5 秒判定为长按，短按与长按可分别设置；长按选“长按”动作时会在鼠标位置模拟与按住时长一致的手指长按（最少 0.5 秒、最长 5 秒）。默认：右键短按返回、右键长按长按、中键短按多任务、中键长按长按、第 4 键返回、第 5 键主页。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             HStack {

@@ -317,18 +317,24 @@ enum MouseButtonAction: String, CaseIterable, Codable, Identifiable {
 
 struct MouseMapping: Codable, Equatable {
     var right: MouseButtonAction
+    var rightLong: MouseButtonAction
     var middle: MouseButtonAction
+    var middleLong: MouseButtonAction
     var fourth: MouseButtonAction
     var fifth: MouseButtonAction
 
     init(
         right: MouseButtonAction = .back,
+        rightLong: MouseButtonAction = .longPress,
         middle: MouseButtonAction = .recents,
+        middleLong: MouseButtonAction = .longPress,
         fourth: MouseButtonAction = .back,
         fifth: MouseButtonAction = .home
     ) {
         self.right = right
+        self.rightLong = rightLong
         self.middle = middle
+        self.middleLong = middleLong
         self.fourth = fourth
         self.fifth = fifth
     }
@@ -336,13 +342,15 @@ struct MouseMapping: Codable, Equatable {
     static var defaults: MouseMapping { MouseMapping() }
 
     private enum CodingKeys: String, CodingKey {
-        case right, middle, fourth, fifth
+        case right, rightLong, middle, middleLong, fourth, fifth
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         right = try container.decodeIfPresent(MouseButtonAction.self, forKey: .right) ?? .back
+        rightLong = try container.decodeIfPresent(MouseButtonAction.self, forKey: .rightLong) ?? .longPress
         middle = try container.decodeIfPresent(MouseButtonAction.self, forKey: .middle) ?? .recents
+        middleLong = try container.decodeIfPresent(MouseButtonAction.self, forKey: .middleLong) ?? .longPress
         fourth = try container.decodeIfPresent(MouseButtonAction.self, forKey: .fourth) ?? .back
         fifth = try container.decodeIfPresent(MouseButtonAction.self, forKey: .fifth) ?? .home
     }
@@ -350,7 +358,9 @@ struct MouseMapping: Codable, Equatable {
     func action(for button: MouseButton) -> MouseButtonAction {
         switch button {
         case .right: return right
+        case .rightLong: return rightLong
         case .middle: return middle
+        case .middleLong: return middleLong
         case .fourth: return fourth
         case .fifth: return fifth
         }
@@ -359,7 +369,9 @@ struct MouseMapping: Codable, Equatable {
 
 enum MouseButton: String, CaseIterable, Identifiable {
     case right
+    case rightLong
     case middle
+    case middleLong
     case fourth
     case fifth
 
@@ -367,11 +379,19 @@ enum MouseButton: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .right: return "右键"
-        case .middle: return "中键"
+        case .right: return "右键短按"
+        case .rightLong: return "右键长按"
+        case .middle: return "中键短按"
+        case .middleLong: return "中键长按"
         case .fourth: return "第 4 键"
         case .fifth: return "第 5 键"
         }
+    }
+
+    /// Gestures whose device long-press simulation should last as long as the
+    /// physical mouse hold instead of the fixed default.
+    var usesHeldDuration: Bool {
+        self == .rightLong || self == .middleLong
     }
 }
 
