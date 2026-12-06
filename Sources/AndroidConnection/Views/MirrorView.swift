@@ -70,6 +70,10 @@ struct MirrorView: View {
             model.mirrorFullscreen = true
         }
         .onDisappear {
+            if let monitor = ui.pasteMonitor {
+                NSEvent.removeMonitor(monitor)
+                ui.pasteMonitor = nil
+            }
             model.mirrorFullscreen = false
             if ui.mini {
                 leaveMiniWindow()
@@ -78,6 +82,23 @@ struct MirrorView: View {
             }
         }
         .onAppear {
+            if let old = ui.pasteMonitor {
+                NSEvent.removeMonitor(old)
+                ui.pasteMonitor = nil
+            }
+            // A Finder file copy has no text representation the input field
+            // can use; intercept ⌘V and route files/images to Download instead.
+            ui.pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.window != nil,
+                      event.modifierFlags.contains(.command),
+                      event.charactersIgnoringModifiers?.lowercased() == "v" else {
+                    return event
+                }
+                guard NSApp.keyWindow === event.window,
+                      let responder = event.window?.firstResponder,
+                      responder is NSTextView else { return event }
+                return pasteInputFilesFromClipboard() ? nil : event
+            }
             guard ProcessInfo.processInfo.arguments.contains("--mirror-ui-test") else { return }
             Task {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -459,22 +480,176 @@ struct MirrorView: View {
     }
 
     private var inputBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "character.cursor.ibeam")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            TextField("输入中文 / emoji，回车粘贴到手机当前输入框", text: $ui.textInput)
-                .textFieldStyle(.roundedBorder)
-                .font(.callout)
-                .onSubmit { sendInputText() }
-                .disabled(!session.isRunning)
-            Button("发送") { sendInputText() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!session.isRunning || ui.textInput.trimmed.isEmpty)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "character.cursor.ibeam")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                TextField("输入中文 / emoji，回车粘贴到手机当前输入框", text: $ui.textInput)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.callout)
+                    .onSubmit { sendInputText() }
+                    .disabled(!session.isRunning)
+                Button("发送") { sendInputText() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!session.isRunning || ui.textInput.trimmed.isEmpty)
+            }
+            HStack(spacing: 5) {
+                if ui.inputSending {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: ui.inputDropActive ? "arrow.down.doc.fill" : "paperclip")
+                        .font(.system(size: 9))
+                }
+                Text(ui.inputNotice ?? "可把文件拖到这里，或按 ⌘V 粘贴 Mac 剪贴板中的文件 / 图片，发送到手机 Download")
+                    .font(.caption2)
+                    .foregroundStyle(ui.inputNotice?.contains("失败") == true ? Color.red : Color.secondary)
+                    .lineLimit(1)
+            }
         }
         .padding(.horizontal, 24)
         .padding(.top, 8)
+        .padding(.bottom, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(ui.inputDropActive ? Theme.accent.opacity(0.10) : Color.clear)
+                .padding(.horizontal, 18)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(ui.inputDropActive ? Theme.accent.opacity(0.65) : Color.clear, lineWidth: 1)
+                .padding(.horizontal, 18)
+        )
+        .onDrop(of: [.fileURL, .image], isTargeted: $ui.inputDropActive) { providers in
+            receiveInputDrop(providers)
+            return true
+        }
+    }
+
+    /// Files dropped on the text input (or pasted from Finder/clipboard) are
+    /// pushed to the phone's Download folder through the verified file path.
+    private func receiveInputDrop(_ providers: [NSItemProvider]) {
+        guard session.isRunning else {
+            ui.inputNotice = "投屏未运行，无法发送文件"
+            return
+        }
+        guard !providers.isEmpty else { return }
+        let collector = InputDropCollector()
+        let group = DispatchGroup()
+        for provider in providers {
+            group.enter()
+            if provider.canLoadObject(ofClass: URL.self) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { collector.append(url) }
+                    group.leave()
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
+                    if let url = item as? URL {
+                        collector.append(url)
+                    } else if let data = item as? Data,
+                              let url = URL(dataRepresentation: data, relativeTo: nil) {
+                        collector.append(url)
+                    }
+                    group.leave()
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    if let data, let image = NSImage(data: data), let url = saveInputImage(image) {
+                        collector.append(url)
+                    }
+                    group.leave()
+                }
+            } else {
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            let urls = collector.urls
+            if urls.isEmpty {
+                ui.inputNotice = "没有识别到可发送的文件"
+            } else {
+                sendInputFiles(urls)
+            }
+        }
+    }
+
+    private func sendInputFiles(_ urls: [URL]) {
+        let files = urls.filter { url in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+                && !isDirectory.boolValue
+        }
+        guard !files.isEmpty else {
+            ui.inputNotice = "没有可发送的文件（文件夹不会上传）"
+            return
+        }
+        guard let clipboard = model.clipboard else {
+            ui.inputNotice = "文件通道尚未就绪"
+            return
+        }
+        guard !ui.inputSending else { return }
+        let urls = files
+        ui.inputSending = true
+        ui.inputNotice = "正在发送 \(urls.count) 个文件到手机 Download…"
+        AppLog.write("mirror input files send count=\(urls.count)")
+        Task {
+            let succeeded = await clipboard.sendFiles(urls)
+            await MainActor.run {
+                ui.inputSending = false
+                ui.inputNotice = clipboard.transferStatus ?? (succeeded ? "文件已发送到手机 Download" : "文件发送失败")
+                if succeeded {
+                    for url in urls where url.path.contains("/AndroidConnectionMirror/") {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
+            }
+        }
+    }
+
+    private func pasteInputFilesFromClipboard() -> Bool {
+        let pasteboard = NSPasteboard.general
+        if let objects = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [NSURL], !objects.isEmpty {
+            sendInputFiles(objects.map { $0 as URL })
+            return true
+        }
+        if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
+           let image = NSImage(data: data),
+           let url = saveInputImage(image) {
+            sendInputFiles([url])
+            return true
+        }
+        if let image = pasteboard.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
+           let url = saveInputImage(image) {
+            sendInputFiles([url])
+            return true
+        }
+        return false
+    }
+
+    private func saveInputImage(_ image: NSImage) -> URL? {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            return nil
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AndroidConnectionMirror", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        let url = folder.appendingPathComponent("Clipboard-\(formatter.string(from: Date())).png")
+        do {
+            try png.write(to: url, options: .atomic)
+            return url
+        } catch {
+            AppLog.write("mirror input image save failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     private func sendInputText() {
@@ -973,4 +1148,27 @@ final class MirrorUIState: ObservableObject {
     @Published var composerMessage: String?
     @Published var isSendingComposer = false
     @Published var showEmojiPicker = false
+    @Published var inputDropActive = false
+    @Published var inputNotice: String?
+    @Published var inputSending = false
+    var pasteMonitor: Any?
+}
+
+/// Collects provider callbacks from a drop concurrently while keeping order
+/// and avoiding data races between NSItemProvider completion queues.
+private final class InputDropCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [URL] = []
+
+    func append(_ url: URL) {
+        lock.lock()
+        storage.append(url)
+        lock.unlock()
+    }
+
+    var urls: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
 }
