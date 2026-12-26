@@ -31,10 +31,38 @@ final class ScrcpyVideo {
 
     var isRunning: Bool { running }
 
+    func listCameras() async -> [ScrcpyCameraInfo] {
+        guard let jar = Bundle.main.url(forResource: "scrcpy-server", withExtension: "jar") else { return [] }
+        _ = try? await adb.run(["push", jar.path, remoteJar], serial: serial, timeout: 30)
+        let command = "CLASSPATH=\(remoteJar) app_process / com.genymobile.scrcpy.Server 5.0.1 list_cameras=true log_level=info"
+        guard let result = try? await adb.shell(command, serial: serial, timeout: 25) else { return [] }
+        let text = result.output + "\n" + result.errorOutput
+        let pattern = #"--camera-id=(\d+)\s+\((back|front|external),\s*(\d+)x(\d+),\s*fps=\{([^}]*)\}"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = text as NSString
+        var cameras: [ScrcpyCameraInfo] = []
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) where match.numberOfRanges >= 6 {
+            let id = ns.substring(with: match.range(at: 1))
+            let facingText = ns.substring(with: match.range(at: 2))
+            let width = Int(ns.substring(with: match.range(at: 3))) ?? 0
+            let height = Int(ns.substring(with: match.range(at: 4))) ?? 0
+            let fps = ns.substring(with: match.range(at: 5))
+            cameras.append(ScrcpyCameraInfo(
+                id: id,
+                facing: facingText == "front" ? .front : .back,
+                maxWidth: width,
+                maxHeight: height,
+                fps: fps
+            ))
+        }
+        return cameras
+    }
+
     func start(
         maxSize: Int?,
         bitrate: Int,
         cameraFacing: String? = nil,
+        cameraId: String? = nil,
         cameraFps: Int? = nil,
         cameraTorch: Bool = false,
         control: Bool = true
@@ -72,6 +100,9 @@ final class ScrcpyVideo {
         }
         if let cameraFacing {
             options.append("video_source=camera")
+            if let cameraId, !cameraId.isEmpty {
+                options.append("camera_id=\(cameraId)")
+            }
             options.append("camera_facing=\(cameraFacing)")
             if let cameraFps {
                 options.append("camera_fps=\(cameraFps)")

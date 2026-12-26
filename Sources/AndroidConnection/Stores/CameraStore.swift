@@ -32,6 +32,22 @@ enum CameraFacing: String, CaseIterable, Identifiable {
     }
 }
 
+struct ScrcpyCameraInfo: Identifiable, Hashable {
+    let id: String
+    let facing: CameraFacing
+    let maxWidth: Int
+    let maxHeight: Int
+    let fps: String
+
+    var title: String {
+        "\(facing == .back ? "后置" : "前置") \(id) · \(maxWidth)×\(maxHeight)"
+    }
+
+    var shortTitle: String {
+        "\(facing == .back ? "后置" : "前置") \(id)"
+    }
+}
+
 @MainActor
 final class CameraStore: ObservableObject {
     let serial: String
@@ -42,6 +58,9 @@ final class CameraStore: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var isStarting = false
     @Published var facing: CameraFacing = .back
+    @Published private(set) var cameras: [ScrcpyCameraInfo] = []
+    @Published private(set) var selectedCameraID: String?
+    @Published private(set) var isLoadingCameras = false
     @Published private(set) var resolution: CGSize = .zero
     @Published private(set) var lastCaptureURL: URL?
     @Published private(set) var isCapturing = false
@@ -49,6 +68,11 @@ final class CameraStore: ObservableObject {
     @Published var errorMessage: String?
 
     weak var preview: CameraPreviewView?
+
+    var selectedCamera: ScrcpyCameraInfo? {
+        cameras.first(where: { $0.id == selectedCameraID })
+    }
+
     #if DEBUG
     @Published var previewStill: NSImage?
     #endif
@@ -74,7 +98,8 @@ final class CameraStore: ObservableObject {
                 self.isStarting = false
                 self.latestPixelBuffer = nil
                 self.preview?.clear()
-                self.flashError("相机流已断开，请重试")
+                Task { await DeviceAwakeController.shared.restore() }
+                self.flashError("相机流已断开，请确认手机已解锁且相机未被其他应用占用")
             }
         }
         decoder.onFrame = { [weak self] buffer, size in
@@ -103,6 +128,36 @@ final class CameraStore: ObservableObject {
         if preview === view { preview = nil }
     }
 
+    func loadCameras() async {
+        guard !isLoadingCameras, !isRunning, !isStarting else { return }
+        isLoadingCameras = true
+        defer { isLoadingCameras = false }
+        let found = await video.listCameras()
+        guard !found.isEmpty else { return }
+        cameras = found
+        if let current = selectedCameraID, found.contains(where: { $0.id == current }) {
+            if let info = found.first(where: { $0.id == current }) {
+                facing = info.facing
+            }
+        } else {
+            let preferred = found.first(where: { $0.facing == .back }) ?? found[0]
+            selectedCameraID = preferred.id
+            facing = preferred.facing
+        }
+    }
+
+    func selectCamera(_ camera: ScrcpyCameraInfo) async {
+        guard camera.id != selectedCameraID else { return }
+        let wasActive = isRunning || isStarting
+        selectedCameraID = camera.id
+        facing = camera.facing
+        if wasActive {
+            stop(restoreAwake: false)
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            await start()
+        }
+    }
+
     func start() async {
         guard !isRunning, !isStarting else { return }
         generation += 1
@@ -115,10 +170,23 @@ final class CameraStore: ObservableObject {
         preview?.clear()
         resolution = .zero
         do {
+            // Camera capture is stopped by Android as soon as the phone
+            // sleeps/locks. Keep the display awake for the camera session
+            // (restored on stop) and wake it before opening the lens.
+            _ = try? await ADB.shared.shell("input keyevent KEYCODE_WAKEUP", serial: serial, timeout: 8)
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if await isPhoneLocked() == true {
+                isStarting = false
+                await DeviceAwakeController.shared.restore()
+                flashError("请先解锁手机，再开启相机")
+                return
+            }
+            await DeviceAwakeController.shared.activate(serial: serial)
             try await video.start(
                 maxSize: 1280,
                 bitrate: 8_000_000,
                 cameraFacing: facing.rawValue,
+                cameraId: selectedCameraID,
                 cameraFps: 30,
                 cameraTorch: false,
                 control: false
@@ -126,20 +194,33 @@ final class CameraStore: ObservableObject {
             guard token == generation else { return }
             isRunning = true
             isStarting = false
-            flashStatus("相机已开启 · \(facing.shortTitle)")
-            AppLog.write("camera start serial=\(serial) facing=\(facing.rawValue)")
+            let label = selectedCamera?.shortTitle ?? facing.shortTitle
+            flashStatus("相机已开启 · \(label)")
+            AppLog.write("camera start serial=\(serial) camera=\(selectedCameraID ?? "auto") facing=\(facing.rawValue)")
         } catch {
             guard token == generation else { return }
             isRunning = false
             isStarting = false
             video.stop()
             decoder.reset()
+            await DeviceAwakeController.shared.restore()
             flashError("无法打开手机相机：\(error.localizedDescription)")
             AppLog.write("camera start failed: \(error.localizedDescription)")
         }
     }
 
-    func stop() {
+    private func isPhoneLocked() async -> Bool? {
+        guard let result = try? await ADB.shared.shell(
+            "dumpsys window | grep -m1 mDreamingLockscreen=; dumpsys power | grep -m1 mWakefulness=",
+            serial: serial,
+            timeout: 10
+        ), result.succeeded else { return nil }
+        if result.output.contains("mDreamingLockscreen=true") { return true }
+        if result.output.contains("mWakefulness=Dozing") || result.output.contains("mWakefulness=Asleep") { return true }
+        return false
+    }
+
+    func stop(restoreAwake: Bool = true) {
         generation += 1
         video.stop()
         decoder.reset()
@@ -149,14 +230,22 @@ final class CameraStore: ObservableObject {
         resolution = .zero
         preview?.clear()
         statusMessage = nil
+        if restoreAwake {
+            Task { await DeviceAwakeController.shared.restore() }
+        }
     }
 
     func switchFacing(_ newFacing: CameraFacing) async {
+        if let match = cameras.first(where: { $0.facing == newFacing }) {
+            await selectCamera(match)
+            return
+        }
         guard newFacing != facing else { return }
         let wasActive = isRunning || isStarting
         facing = newFacing
+        selectedCameraID = nil
         if wasActive {
-            stop()
+            stop(restoreAwake: false)
             try? await Task.sleep(nanoseconds: 180_000_000)
             await start()
         }
@@ -203,6 +292,13 @@ final class CameraStore: ObservableObject {
         isRunning = true
         isStarting = false
         facing = .back
+        cameras = [
+            ScrcpyCameraInfo(id: "0", facing: .back, maxWidth: 4096, maxHeight: 3072, fps: "12, 15, 24, 30, 60"),
+            ScrcpyCameraInfo(id: "2", facing: .back, maxWidth: 4096, maxHeight: 3072, fps: "12, 15, 24, 30, 60"),
+            ScrcpyCameraInfo(id: "3", facing: .back, maxWidth: 4080, maxHeight: 3072, fps: "10, 15, 21, 24, 30, 60"),
+            ScrcpyCameraInfo(id: "1", facing: .front, maxWidth: 3264, maxHeight: 2448, fps: "10, 15, 24, 30, 60")
+        ]
+        selectedCameraID = "0"
         resolution = CGSize(width: 1280, height: 720)
         let width = 1280, height = 720
         var buffer: CVPixelBuffer?

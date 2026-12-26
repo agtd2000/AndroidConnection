@@ -100,7 +100,7 @@ final class PhotosStore: ObservableObject {
         }
         do {
             let result = try await adb.shell(
-                "content query --uri content://media/external/images/media --projection _id:_display_name:date_added:width:height:relative_path:size:mime_type --sort 'date_added DESC'",
+                "content query --uri content://media/external/images/media --projection _id:_display_name:date_added:width:height:relative_path:_size:mime_type --sort 'date_added DESC'",
                 serial: serial,
                 timeout: 30
             )
@@ -121,7 +121,7 @@ final class PhotosStore: ObservableObject {
     }
 
     static func parsePhotos(_ output: String) -> [AndroidPhoto] {
-        let pattern = #"(_id|_display_name|date_added|width|height|relative_path|size|mime_type)=(.*?)(?=, (?:_id|_display_name|date_added|width|height|relative_path|size|mime_type)=|$)"#
+        let pattern = #"(_id|_display_name|date_added|width|height|relative_path|_size|size|mime_type)=(.*?)(?=, (?:_id|_display_name|date_added|width|height|relative_path|_size|size|mime_type)=|$)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         var seen = Set<Int64>()
         var results: [AndroidPhoto] = []
@@ -155,7 +155,7 @@ final class PhotosStore: ObservableObject {
                     let value = fields["relative_path"] ?? ""
                     return value.isEmpty || value == "null" ? "DCIM/Camera/" : value
                 }(),
-                size: Int64(fields["size"] ?? "") ?? 0,
+                size: Int64(fields["_size"] ?? fields["size"] ?? "") ?? 0,
                 mimeType: {
                     let value = fields["mime_type"] ?? ""
                     return value == "null" ? "" : value

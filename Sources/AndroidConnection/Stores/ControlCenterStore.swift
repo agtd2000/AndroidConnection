@@ -88,6 +88,9 @@ final class ControlCenterStore: ObservableObject {
            let percent = ControlCenterParser.parseBrightness(brightness.messages) {
             brightnessPercent = percent
         }
+        if let state = await readFlashlightState() {
+            flashlightOn = state
+        }
         await refreshVolume()
     }
 
@@ -191,29 +194,84 @@ final class ControlCenterStore: ObservableObject {
         guard activeAction == nil else { return }
         activeAction = "flashlight"
         defer { activeAction = nil }
+        if let state = await readFlashlightState() { flashlightOn = state }
         let target = !flashlightOn
         do {
+            var verified = false
+
+            // 1. Standard Android flashlight shell service.
             let direct = try await adb.shell("cmd flashlight \(target ? "on" : "off")", serial: serial, timeout: 10)
             if direct.succeeded, !looksLikeFailure(direct.messages) {
-                flashlightOn = target
-                flashStatus(target ? "手电筒已打开" : "手电筒已关闭")
-                return
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if let state = await readFlashlightState() {
+                    verified = state == target
+                } else {
+                    verified = true
+                }
             }
-            // Some vendor ROMs do not expose the flashlight service directly;
-            // fall back to the Quick Settings tile, which toggles the torch.
-            let tile = try await adb.shell(
-                "cmd statusbar click-tile com.android.systemui/.qs.tiles.FlashlightTile",
-                serial: serial,
-                timeout: 10
-            )
-            guard tile.succeeded, !looksLikeFailure(tile.messages) else {
-                throw ControlError.message("此系统不支持通过 ADB 控制手电筒")
+
+            // 2. AOSP quick-settings tile (also used by some vendor ROMs).
+            if !verified {
+                let tile = try await adb.shell(
+                    "cmd statusbar click-tile com.android.systemui/.qs.tiles.FlashlightTile",
+                    serial: serial,
+                    timeout: 10
+                )
+                if tile.succeeded, !looksLikeFailure(tile.messages) {
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    if let state = await readFlashlightState() {
+                        verified = state == target
+                    } else {
+                        verified = true
+                    }
+                }
+            }
+
+            // 3. Xiaomi/HyperOS: the flashlight is a built-in MIUI tile and
+            // does not expose a shell service. If the user configured the
+            // double-press power shortcut for torch, emulate that shortcut.
+            if !verified {
+                let systemSetting = try? await adb.shell("settings get system double_click_power_key", serial: serial, timeout: 8)
+                let secureSetting = try? await adb.shell("settings get secure double_click_power_key", serial: serial, timeout: 8)
+                let shortcut = ((systemSetting?.messages ?? "") + " " + (secureSetting?.messages ?? "")).lowercased()
+                if shortcut.contains("torch") {
+                    _ = try? await adb.shell(
+                        "input keyevent 26; sleep 0.12; input keyevent 26",
+                        serial: serial,
+                        timeout: 10
+                    )
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    if let state = await readFlashlightState(), state == target {
+                        verified = true
+                    }
+                }
+            }
+
+            guard verified else {
+                throw ControlError.message("此系统不支持通过 ADB 控制手电筒；可在手机设置中把双击电源键设为手电筒")
             }
             flashlightOn = target
             flashStatus(target ? "手电筒已打开" : "手电筒已关闭")
         } catch {
             flashError(error.localizedDescription)
         }
+    }
+
+    private func readFlashlightState() async -> Bool? {
+        if let setting = try? await adb.shell("settings get secure flashlight_enabled", serial: serial, timeout: 8) {
+            let value = setting.messages.trimmingCharacters(in: .whitespacesAndNewlines)
+            if value == "1" { return true }
+            if value == "0" { return false }
+        }
+        if let dump = try? await adb.shell(
+            "dumpsys activity service com.android.systemui 2>/dev/null | grep -m1 mFlashlightEnabled=",
+            serial: serial,
+            timeout: 10
+        ) {
+            if dump.output.contains("mFlashlightEnabled=true") { return true }
+            if dump.output.contains("mFlashlightEnabled=false") { return false }
+        }
+        return nil
     }
 
     func setBrightness(_ percent: Double) async {
@@ -267,9 +325,9 @@ final class ControlCenterStore: ObservableObject {
         do {
             _ = try await adb.shell("input keyevent KEYCODE_WAKEUP", serial: serial, timeout: 8)
             let candidates = [
+                "cmd vibrator_manager synced oneshot 1500",
                 "cmd vibrator synced oneshot 1500",
-                "cmd vibrator vibrate -d 1500",
-                "cmd vibrator vibrate --duration 1500"
+                "cmd vibrator vibrate -d 1500"
             ]
             var supported: String?
             for command in candidates {
@@ -390,7 +448,7 @@ final class ControlCenterStore: ObservableObject {
         let needles = [
             "unknown command", "unknown service", "usage:", "error:", "exception",
             "not found", "doesn't exist", "permission denial", "securityexception",
-            "no shell command implementation", "unknown option"
+            "no shell command implementation", "unknown option", "can't find service", "failed"
         ]
         return needles.contains(where: { lower.contains($0) })
     }

@@ -23,6 +23,9 @@ struct CameraView: View {
             }
         }
         .background(Color.clear)
+        .onAppear {
+            Task { await store.loadCameras() }
+        }
         .overlay(alignment: .bottom) {
             if let message = store.statusMessage ?? store.errorMessage {
                 ToastBanner(text: message, color: store.errorMessage == nil ? Theme.accent : Theme.danger)
@@ -49,24 +52,7 @@ struct CameraView: View {
             if store.isStarting {
                 ProgressView().controlSize(.small)
             }
-            Picker(
-                "摄像头",
-                selection: Binding(
-                    get: { store.facing },
-                    set: { newValue in
-                        guard newValue != store.facing else { return }
-                        Task { await store.switchFacing(newValue) }
-                    }
-                )
-            ) {
-                ForEach(CameraFacing.allCases) { facing in
-                    Text(facing.shortTitle).tag(facing)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 124)
-            .disabled(store.isStarting)
+            cameraSelector
 
             Button {
                 if store.isRunning || store.isStarting {
@@ -85,6 +71,93 @@ struct CameraView: View {
         .padding(.horizontal, 24)
         .padding(.top, 18)
         .padding(.bottom, 14)
+    }
+
+    @ViewBuilder
+    private var cameraSelector: some View {
+        if !store.cameras.isEmpty {
+            Menu {
+                ForEach(store.cameras) { camera in
+                    Button {
+                        Task { await store.selectCamera(camera) }
+                    } label: {
+                        if camera.id == store.selectedCameraID {
+                            Label(camera.title, systemImage: "checkmark")
+                        } else {
+                            Text(camera.title)
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    Task { await store.loadCameras() }
+                } label: {
+                    Label("重新扫描摄像头", systemImage: "arrow.clockwise")
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: store.selectedCamera?.facing == .front ? "person.crop.square.fill" : "camera.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                    Text(store.selectedCamera?.title ?? "选择摄像头")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                )
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(store.isStarting)
+            .help("手机上报的摄像头列表（后置 \(store.cameras.filter { $0.facing == .back }.count) 个，前置 \(store.cameras.filter { $0.facing == .front }.count) 个）")
+        } else {
+            HStack(spacing: 6) {
+                Picker(
+                    "摄像头",
+                    selection: Binding(
+                        get: { store.facing },
+                        set: { newValue in
+                            guard newValue != store.facing else { return }
+                            Task { await store.switchFacing(newValue) }
+                        }
+                    )
+                ) {
+                    ForEach(CameraFacing.allCases) { facing in
+                        Text(facing.shortTitle).tag(facing)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 124)
+                .disabled(store.isStarting)
+
+                Button {
+                    Task { await store.loadCameras() }
+                } label: {
+                    if store.isLoadingCameras {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .disabled(store.isLoadingCameras || store.isRunning || store.isStarting)
+                .help("扫描手机摄像头")
+            }
+        }
     }
 
     private var previewStage: some View {
@@ -166,7 +239,7 @@ struct CameraView: View {
                             Circle()
                                 .fill(Color.green)
                                 .frame(width: 7, height: 7)
-                            Text(store.facing.title)
+                            Text(store.selectedCamera?.shortTitle ?? store.facing.title)
                             if store.resolution != .zero {
                                 Text("·")
                                 Text("\(Int(store.resolution.width))×\(Int(store.resolution.height))")
@@ -277,7 +350,7 @@ struct CameraView: View {
             Image(systemName: "info.circle")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            Text("应用内相机使用 scrcpy 相机流预览与拍照。若要把手机注册为 Zoom / 腾讯会议等应用可选的系统虚拟摄像头，需要 Apple 签名的 CoreMediaIO 系统扩展；当前 ad-hoc 签名构建无法安装该扩展。")
+            Text("应用内相机使用 scrcpy 相机流预览与拍照，支持切换手机上报的多个后置 / 前置摄像头；相机开启期间会临时延长手机自动锁屏，停止后恢复。若要把手机注册为 Zoom / 腾讯会议等应用可选的系统虚拟摄像头，需要 Apple 签名的 CoreMediaIO 系统扩展；当前 ad-hoc 签名构建无法安装该扩展。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
