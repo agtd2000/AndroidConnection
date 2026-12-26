@@ -210,6 +210,20 @@ final class PhoneHubStore: ObservableObject {
         await refreshCallState()
     }
 
+    func appendDialDigit(_ digit: String) {
+        guard dialNumber.count < 32 else { return }
+        dialNumber += digit
+    }
+
+    func deleteDialDigit() {
+        guard !dialNumber.isEmpty else { return }
+        dialNumber.removeLast()
+    }
+
+    func clearDialNumber() {
+        dialNumber = ""
+    }
+
     func dial(_ number: String) async {
         let target = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return }

@@ -47,6 +47,9 @@ final class SettingsStore: ObservableObject {
     @Published var cameraTorch: Bool {
         didSet { defaults.set(cameraTorch, forKey: Keys.cameraTorch) }
     }
+    @Published var cameraRecordAudio: Bool {
+        didSet { defaults.set(cameraRecordAudio, forKey: Keys.cameraRecordAudio) }
+    }
     @Published var photoSaveFolder: String {
         didSet { defaults.set(photoSaveFolder, forKey: Keys.photoSaveFolder) }
     }
@@ -174,6 +177,7 @@ final class SettingsStore: ObservableObject {
         static let cameraResolution = "camera.resolution"
         static let cameraMirror = "camera.mirror"
         static let cameraTorch = "camera.torch"
+        static let cameraRecordAudio = "camera.recordAudio"
         static let photoSaveFolder = "camera.photoFolder"
         static let videoSaveFolder = "camera.videoFolder"
         static let audioRecordingFolder = "audio.recordingFolder"
@@ -197,6 +201,7 @@ final class SettingsStore: ObservableObject {
         cameraResolution = CameraResolution(rawValue: defaults.string(forKey: Keys.cameraResolution) ?? "") ?? .p1080
         cameraMirror = defaults.object(forKey: Keys.cameraMirror) as? Bool ?? false
         cameraTorch = defaults.object(forKey: Keys.cameraTorch) as? Bool ?? false
+        cameraRecordAudio = defaults.object(forKey: Keys.cameraRecordAudio) as? Bool ?? true
         let defaultFolder = SettingsStore.defaultDownloadFolder
         photoSaveFolder = defaults.string(forKey: Keys.photoSaveFolder) ?? defaultFolder
         videoSaveFolder = defaults.string(forKey: Keys.videoSaveFolder) ?? defaultFolder

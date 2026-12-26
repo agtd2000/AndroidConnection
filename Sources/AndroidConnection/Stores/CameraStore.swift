@@ -33,6 +33,26 @@ enum CameraFacing: String, CaseIterable, Identifiable {
     }
 }
 
+enum CameraImageTransform {
+    static func apply(to image: CIImage, quarterTurnsCCW: Int, mirrored: Bool) -> CIImage {
+        var output = image
+        let turns = ((quarterTurnsCCW % 4) + 4) % 4
+        if turns != 0 {
+            output = output.transformed(by: CGAffineTransform(rotationAngle: CGFloat(turns) * .pi / 2))
+            output = output.transformed(by: CGAffineTransform(translationX: -output.extent.minX, y: -output.extent.minY))
+        }
+        if mirrored {
+            output = output.transformed(by: CGAffineTransform(translationX: output.extent.width, y: 0).scaledBy(x: -1, y: 1))
+        }
+        return output
+    }
+
+    static func displaySize(for size: CGSize, quarterTurnsCCW: Int) -> CGSize {
+        let turns = ((quarterTurnsCCW % 4) + 4) % 4
+        return turns % 2 == 1 ? CGSize(width: size.height, height: size.width) : size
+    }
+}
+
 struct ScrcpyCameraInfo: Identifiable, Hashable {
     let id: String
     let facing: CameraFacing
@@ -54,6 +74,7 @@ final class CameraStore: ObservableObject {
     @Published var facing: CameraFacing = .back
     @Published private(set) var resolutionSetting: CameraResolution
     @Published private(set) var mirrored: Bool
+    @Published private(set) var quarterTurnsCCW = 0
     @Published private(set) var torchOn: Bool
     @Published private(set) var isRunning = false
     @Published private(set) var isStarting = false
@@ -62,6 +83,7 @@ final class CameraStore: ObservableObject {
     @Published private(set) var lastVideoURL: URL?
     @Published private(set) var isCapturing = false
     @Published private(set) var isRecording = false
+    @Published private(set) var recordingIncludesAudio = false
     @Published private(set) var recordingDuration: TimeInterval = 0
     @Published var statusMessage: String?
     @Published var errorMessage: String?
@@ -82,6 +104,9 @@ final class CameraStore: ObservableObject {
     private var recordingURL: URL?
     private var recordingSize = CGSize.zero
     private var recordingMirrored = false
+    private var recordingTurns = 0
+    private var recordingAudioForwarder: AudioForwarder?
+    private var recordingAudioURL: URL?
 
     init(serial: String, settings: SettingsStore) {
         self.serial = serial
@@ -94,6 +119,7 @@ final class CameraStore: ObservableObject {
     }
 
     var effectiveTorchOn: Bool { torchOn && facing == .back }
+    var rotationDegrees: Int { quarterTurnsCCW * 90 }
     var photoFolderHint: String { URL(fileURLWithPath: settings.photoSaveFolder, isDirectory: true).lastPathComponent }
     var videoFolderHint: String { URL(fileURLWithPath: settings.videoSaveFolder, isDirectory: true).lastPathComponent }
 
@@ -130,15 +156,27 @@ final class CameraStore: ObservableObject {
     func attachPreview(_ view: CameraPreviewView) {
         preview = view
         view.setMirrored(mirrored)
+        view.setQuarterTurnsCCW(quarterTurnsCCW)
         if let latestPixelBuffer {
             view.display(latestPixelBuffer, size: resolution)
         }
     }
 
     func setMirrored(_ enabled: Bool) {
+        guard !isRecording else { return }
         mirrored = enabled
         settings.cameraMirror = enabled
         preview?.setMirrored(enabled)
+    }
+
+    func rotateCounterClockwise() {
+        guard !isRecording else {
+            flashStatus("录像过程中不能旋转画面，请先停止录像")
+            return
+        }
+        quarterTurnsCCW = (quarterTurnsCCW + 1) % 4
+        preview?.setQuarterTurnsCCW(quarterTurnsCCW)
+        flashStatus(quarterTurnsCCW == 0 ? "画面已恢复正向" : "画面已逆时针旋转 \(rotationDegrees)°")
     }
 
     func setResolution(_ newValue: CameraResolution) async {
@@ -257,7 +295,7 @@ final class CameraStore: ObservableObject {
         }
         isCapturing = true
         defer { isCapturing = false }
-        guard let cgImage = renderCGImage(from: pixelBuffer, mirrored: mirrored) else {
+        guard let cgImage = renderCGImage(from: pixelBuffer, mirrored: mirrored, turns: quarterTurnsCCW) else {
             flashError("无法生成照片")
             return
         }
@@ -278,11 +316,12 @@ final class CameraStore: ObservableObject {
         }
     }
 
-    private func renderCGImage(from buffer: CVPixelBuffer, mirrored: Bool) -> CGImage? {
-        var image = CIImage(cvPixelBuffer: buffer)
-        if mirrored {
-            image = image.transformed(by: CGAffineTransform(translationX: image.extent.width, y: 0).scaledBy(x: -1, y: 1))
-        }
+    private func renderCGImage(from buffer: CVPixelBuffer, mirrored: Bool, turns: Int) -> CGImage? {
+        let image = CameraImageTransform.apply(
+            to: CIImage(cvPixelBuffer: buffer),
+            quarterTurnsCCW: turns,
+            mirrored: mirrored
+        )
         return ciContext.createCGImage(image, from: CGRect(origin: .zero, size: image.extent.size))
     }
 
@@ -302,8 +341,36 @@ final class CameraStore: ObservableObject {
         if isRecording {
             await stopRecording()
         } else {
+            if settings.cameraRecordAudio {
+                await prepareRecordingAudio()
+            }
             startRecording()
         }
+    }
+
+    private func prepareRecordingAudio() async {
+        cancelRecordingAudio()
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AndroidConnection-camera-audio-\(UUID().uuidString).wav")
+        let forwarder = AudioForwarder(serial: serial)
+        recordingAudioURL = url
+        await forwarder.start(source: "mic", gain: 1.0, recordURL: url, monitor: false)
+        if forwarder.isCapturing {
+            recordingAudioForwarder = forwarder
+        } else {
+            recordingAudioURL = nil
+            try? FileManager.default.removeItem(at: url)
+            flashStatus("手机麦克风暂不可用，将仅录制画面")
+        }
+    }
+
+    private func cancelRecordingAudio() {
+        recordingAudioForwarder?.stop()
+        recordingAudioForwarder = nil
+        if let url = recordingAudioURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        recordingAudioURL = nil
     }
 
     private func startRecording() {
@@ -311,11 +378,13 @@ final class CameraStore: ObservableObject {
             flashError("相机画面还没有准备好，无法开始录像")
             return
         }
-        let size = CGSize(width: Int(resolution.width), height: Int(resolution.height))
+        let displaySize = CameraImageTransform.displaySize(for: resolution, quarterTurnsCCW: quarterTurnsCCW)
+        let size = CGSize(width: Int(displaySize.width), height: Int(displaySize.height))
         let folder = settings.url(for: settings.videoSaveFolder)
         let url = folder.appendingPathComponent(Formatters.timestampedName(prefix: "camera-video", ext: "mp4"))
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else {
             flashError("无法创建录像文件")
+            cancelRecordingAudio()
             return
         }
         let bitrate = resolutionSetting == .p4k ? 24_000_000 : (resolutionSetting == .p1080 ? 12_000_000 : 6_000_000)
@@ -338,11 +407,13 @@ final class CameraStore: ObservableObject {
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attributes)
         guard writer.canAdd(input) else {
             flashError("无法初始化录像编码器")
+            cancelRecordingAudio()
             return
         }
         writer.add(input)
         guard writer.startWriting() else {
             flashError("无法开始录像：\(writer.error?.localizedDescription ?? "未知错误")")
+            cancelRecordingAudio()
             return
         }
         let start = CMClockGetTime(CMClockGetHostTimeClock())
@@ -354,10 +425,12 @@ final class CameraStore: ObservableObject {
         recordingURL = url
         recordingSize = size
         recordingMirrored = mirrored
+        recordingTurns = quarterTurnsCCW
         recordingDuration = 0
+        recordingIncludesAudio = recordingAudioForwarder != nil
         isRecording = true
-        flashStatus("开始录像")
-        AppLog.write("camera record start=\(url.path) size=\(Int(size.width))x\(Int(size.height)) mirrored=\(mirrored)")
+        flashStatus(recordingIncludesAudio ? "开始录像（含手机麦克风声音）" : "开始录像（仅画面）")
+        AppLog.write("camera record start=\(url.path) size=\(Int(size.width))x\(Int(size.height)) mirrored=\(mirrored) turns=\(quarterTurnsCCW) audio=\(recordingAudioForwarder != nil)")
         recordingTimer?.cancel()
         recordingTimer = Task { [weak self] in
             while !Task.isCancelled {
@@ -380,10 +453,11 @@ final class CameraStore: ObservableObject {
         var output: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &output) == kCVReturnSuccess,
               let output else { return }
-        var image = CIImage(cvPixelBuffer: buffer)
-        if recordingMirrored {
-            image = image.transformed(by: CGAffineTransform(translationX: image.extent.width, y: 0).scaledBy(x: -1, y: 1))
-        }
+        let image = CameraImageTransform.apply(
+            to: CIImage(cvPixelBuffer: buffer),
+            quarterTurnsCCW: recordingTurns,
+            mirrored: recordingMirrored
+        )
         ciContext.render(
             image,
             to: output,
@@ -400,6 +474,12 @@ final class CameraStore: ObservableObject {
         isRecording = false
         recordingTimer?.cancel()
         recordingTimer = nil
+        let audioForwarder = recordingAudioForwarder
+        let audioURL = recordingAudioURL
+        recordingAudioForwarder = nil
+        recordingAudioURL = nil
+        audioForwarder?.stop()
+        recordingIncludesAudio = false
         writerInput?.markAsFinished()
         let writer = assetWriter
         let url = recordingURL
@@ -415,15 +495,76 @@ final class CameraStore: ObservableObject {
                 }
             }
             if writer.status == .completed, let url {
-                lastVideoURL = url
-                flashStatus("录像已保存：\(url.lastPathComponent)")
-                AppLog.write("camera record saved=\(url.path) duration=\(String(format: "%.1f", recordingDuration))s")
+                if let audioURL, FileManager.default.fileExists(atPath: audioURL.path),
+                   let merged = await mergeVideoWithAudio(videoURL: url, audioURL: audioURL) {
+                    lastVideoURL = merged
+                    flashStatus("录像已保存（含声音）：\(merged.lastPathComponent)")
+                    AppLog.write("camera record saved=\(merged.path) audio=true duration=\(String(format: "%.1f", recordingDuration))s")
+                } else {
+                    lastVideoURL = url
+                    flashStatus("录像已保存：\(url.lastPathComponent)")
+                    AppLog.write("camera record saved=\(url.path) audio=false duration=\(String(format: "%.1f", recordingDuration))s")
+                }
+                if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
             } else {
                 flashError("录像保存失败：\(writer.error?.localizedDescription ?? "未知错误")")
                 AppLog.write("camera record failed status=\(writer.status.rawValue) error=\(writer.error?.localizedDescription ?? "nil")")
+                if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
             }
+        } else if let audioURL {
+            try? FileManager.default.removeItem(at: audioURL)
         }
         recordingDuration = 0
+    }
+
+    private func mergeVideoWithAudio(videoURL: URL, audioURL: URL) async -> URL? {
+        let videoAsset = AVURLAsset(url: videoURL)
+        let audioAsset = AVURLAsset(url: audioURL)
+        guard let sourceVideo = videoAsset.tracks(withMediaType: .video).first,
+              let sourceAudio = audioAsset.tracks(withMediaType: .audio).first else {
+            return nil
+        }
+        let composition = AVMutableComposition()
+        guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+              let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            return nil
+        }
+        let videoDuration = videoAsset.duration
+        let audioSeconds = min(CMTimeGetSeconds(videoDuration), CMTimeGetSeconds(audioAsset.duration))
+        guard audioSeconds > 0 else { return nil }
+        do {
+            try videoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: videoDuration), of: sourceVideo, at: .zero)
+            videoTrack.preferredTransform = sourceVideo.preferredTransform
+            let audioRange = CMTimeRange(start: .zero, duration: CMTime(seconds: audioSeconds, preferredTimescale: 600))
+            try audioTrack.insertTimeRange(audioRange, of: sourceAudio, at: .zero)
+        } catch {
+            AppLog.write("camera mux insert failed: \(error.localizedDescription)")
+            return nil
+        }
+        let outputURL = videoURL.deletingLastPathComponent()
+            .appendingPathComponent(".mux-\(UUID().uuidString).mp4")
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
+            return nil
+        }
+        exporter.outputURL = outputURL
+        exporter.outputFileType = .mp4
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            exporter.exportAsynchronously { continuation.resume() }
+        }
+        guard exporter.status == .completed else {
+            AppLog.write("camera mux failed status=\(exporter.status.rawValue) error=\(exporter.error?.localizedDescription ?? "nil")")
+            try? FileManager.default.removeItem(at: outputURL)
+            return nil
+        }
+        do {
+            try? FileManager.default.removeItem(at: videoURL)
+            try FileManager.default.moveItem(at: outputURL, to: videoURL)
+            return videoURL
+        } catch {
+            AppLog.write("camera mux replace failed: \(error.localizedDescription)")
+            try? FileManager.default.removeItem(at: outputURL)
+            return nil
+        }
     }
 
     #if DEBUG
@@ -437,7 +578,8 @@ final class CameraStore: ObservableObject {
         var buffer: CVPixelBuffer?
         let attrs = [
             kCVPixelBufferCGImageCompatibilityKey: true,
-            kCVPixelBufferCGBitmapContextCompatibilityKey: true
+            kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary
         ] as CFDictionary
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs, &buffer) == kCVReturnSuccess,
               let buffer else { return }

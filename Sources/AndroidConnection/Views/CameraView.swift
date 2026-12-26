@@ -98,26 +98,9 @@ struct CameraView: View {
                     )
                 )
 
-            #if DEBUG
-            if let still = store.previewStill {
-                Image(nsImage: still)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
-                    .scaleEffect(x: store.mirrored ? -1 : 1, y: 1)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(2)
-            } else {
-                CameraPreviewRepresentable(store: store)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(2)
-            }
-            #else
             CameraPreviewRepresentable(store: store)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(2)
-            #endif
 
             if !store.isRunning {
                 VStack(spacing: 12) {
@@ -193,6 +176,8 @@ struct CameraView: View {
                                 Circle().fill(Color.red).frame(width: 7, height: 7)
                                 Text("REC \(formattedDuration(store.recordingDuration))")
                                     .font(Theme.font(size: 11, weight: .bold, design: .monospaced))
+                                Image(systemName: store.recordingIncludesAudio ? "mic.fill" : "mic.slash.fill")
+                                    .font(Theme.font(size: 9, weight: .bold))
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -271,7 +256,7 @@ struct CameraView: View {
             }
             .buttonStyle(.plain)
             .disabled(!store.isRunning || store.resolution == .zero)
-            .help(store.isRecording ? "停止并保存 MP4 录像" : "录制 MP4 视频（含相机画面）到「\(store.videoFolderHint)」")
+            .help(store.isRecording ? "停止并保存 MP4 录像" : "录制 MP4 视频（\(model.settings.cameraRecordAudio ? "含手机麦克风声音" : "仅画面")）到「\(store.videoFolderHint)」")
 
             Divider().frame(height: 22)
 
@@ -288,7 +273,29 @@ struct CameraView: View {
                     )
             }
             .buttonStyle(.plain)
+            .disabled(store.isRecording)
             .help(store.mirrored ? "关闭镜像" : "开启镜像")
+
+            Button {
+                store.rotateCounterClockwise()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "rotate.left")
+                        .font(Theme.font(size: 13, weight: .semibold))
+                    Text("\(store.rotationDegrees)°")
+                        .font(Theme.font(size: 10.5, weight: .semibold, design: .monospaced))
+                }
+                .foregroundStyle(store.rotationDegrees == 0 ? Color.secondary : Color.white)
+                .padding(.horizontal, 8)
+                .frame(height: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(store.rotationDegrees == 0 ? Color.primary.opacity(0.055) : Theme.accent)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(store.isRecording)
+            .help("逆时针旋转画面 90°（可多次点击：0° / 90° / 180° / 270°）")
 
             Menu {
                 ForEach(CameraResolution.allCases) { resolution in
@@ -344,6 +351,22 @@ struct CameraView: View {
             .disabled(store.facing != .back || store.isStarting || store.isRecording)
             .help(store.facing == .back ? (store.torchOn ? "关闭后置闪光灯" : "开启后置闪光灯（手电筒常亮）") : "前置摄像头不支持闪光灯")
 
+            Button {
+                model.settings.cameraRecordAudio.toggle()
+            } label: {
+                Image(systemName: model.settings.cameraRecordAudio ? "mic.fill" : "mic.slash.fill")
+                    .font(Theme.font(size: 13, weight: .semibold))
+                    .foregroundStyle(model.settings.cameraRecordAudio ? Theme.accent : Color.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(model.settings.cameraRecordAudio ? Theme.accent.opacity(0.16) : Color.primary.opacity(0.055))
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(store.isRecording || store.isStarting)
+            .help(model.settings.cameraRecordAudio ? "录像时同时录制手机麦克风声音（点击关闭）" : "录像时不录音（点击开启手机麦克风声音）")
+
             Spacer(minLength: 4)
 
             if let url = store.lastCaptureURL {
@@ -376,7 +399,7 @@ struct CameraView: View {
             Image(systemName: "info.circle")
                 .font(Theme.font(size: 11))
                 .foregroundStyle(.secondary)
-            Text("相机使用 scrcpy 相机流预览、拍照与录像（PNG / MP4）；支持前置/后置、720P / 1080P / 4K、镜像、后置闪光灯，以及自定义照片和录像保存位置。逆时针方向旋转手机时画面不会旋转，但分辨率会自动调整以保持长宽比。相机开启期间会临时延长手机自动锁屏，停止后恢复。系统级虚拟摄像头需 Apple 签名的 CoreMediaIO 扩展，当前 ad-hoc 签名构建无法安装。")
+            Text("相机使用 scrcpy 相机流预览、拍照与录像（PNG / MP4）；支持前置/后置、720P / 1080P / 4K、镜像、逆时针 90° 多次旋转（预览、照片与录像保持一致）、后置闪光灯、录像时可选是否同时录制手机麦克风声音，以及自定义照片和录像保存位置。录像中不能旋转、切换摄像头或分辨率。相机开启期间会临时延长手机自动锁屏，停止后恢复。系统级虚拟摄像头需 Apple 签名的 CoreMediaIO 扩展，当前 ad-hoc 签名构建无法安装。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -404,6 +427,10 @@ struct CameraPreviewRepresentable: NSViewRepresentable {
 }
 
 final class CameraPreviewView: NSView {
+    private var mirrored = false
+    private var quarterTurns = 0
+    private var contentSize = CGSize.zero
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -417,16 +444,54 @@ final class CameraPreviewView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layout() {
+        super.layout()
+        updateLayerGeometry()
+    }
+
     func display(_ pixelBuffer: CVPixelBuffer, size: CGSize) {
+        contentSize = size
         layer?.contents = pixelBuffer
         layer?.backgroundColor = NSColor.clear.cgColor
+        updateLayerGeometry()
     }
 
     func setMirrored(_ mirrored: Bool) {
-        layer?.setAffineTransform(mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
+        self.mirrored = mirrored
+        updateLayerGeometry()
+    }
+
+    func setQuarterTurnsCCW(_ turns: Int) {
+        quarterTurns = ((turns % 4) + 4) % 4
+        updateLayerGeometry()
     }
 
     func clear() {
         layer?.contents = nil
+    }
+
+    private func updateLayerGeometry() {
+        guard let layer, bounds.width > 0, bounds.height > 0 else { return }
+        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        layer.bounds = CGRect(origin: .zero, size: bounds.size)
+
+        let odd = quarterTurns % 2 == 1
+        var fitScale: CGFloat = 1
+        if odd {
+            if contentSize.width > 0, contentSize.height > 0 {
+                let baseScale = min(bounds.width / contentSize.width, bounds.height / contentSize.height)
+                let displayed = CGSize(width: contentSize.width * baseScale, height: contentSize.height * baseScale)
+                fitScale = min(bounds.width / max(1, displayed.height), bounds.height / max(1, displayed.width))
+            } else {
+                fitScale = min(bounds.width / max(1, bounds.height), bounds.height / max(1, bounds.width))
+            }
+        }
+        var transform = CATransform3DMakeRotation(CGFloat(quarterTurns) * .pi / 2, 0, 0, 1)
+        transform = CATransform3DScale(transform, fitScale, fitScale, 1)
+        if mirrored {
+            transform = CATransform3DConcat(CATransform3DMakeScale(-1, 1, 1), transform)
+        }
+        layer.transform = transform
     }
 }

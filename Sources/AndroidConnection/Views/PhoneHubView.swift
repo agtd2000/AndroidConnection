@@ -455,22 +455,91 @@ struct PhoneHubView: View {
                 }
                 .card()
 
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "拨打电话", subtitle: "输入号码后呼叫")
-                    HStack(spacing: 10) {
-                        TextField("手机号码", text: $store.dialNumber)
-                            .textFieldStyle(.roundedBorder)
-                            .font(Theme.font(size: 14, design: .monospaced))
-                        Button {
-                            Task { await store.dial(store.dialNumber) }
-                        } label: {
-                            Label("呼叫", systemImage: "phone.fill")
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: "拨号盘", subtitle: "点击数字键输入号码，不使用手动文本输入")
+                    HStack {
+                        Spacer(minLength: 0)
+                        VStack(spacing: 10) {
+                            HStack(spacing: 8) {
+                                Text(store.dialNumber.isEmpty ? "请输入号码" : store.dialNumber)
+                                    .font(Theme.font(size: 20, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(store.dialNumber.isEmpty ? Color.secondary.opacity(0.6) : Color.primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                if !store.dialNumber.isEmpty {
+                                    Button {
+                                        store.clearDialNumber()
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("清空号码")
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 42)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.primary.opacity(0.05))
+                            )
+
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 56), spacing: 8), count: 3), spacing: 8) {
+                                ForEach(Self.dialKeys, id: \.self) { key in
+                                    Button {
+                                        store.appendDialDigit(key)
+                                    } label: {
+                                        Text(key)
+                                            .font(Theme.font(size: 20, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(.primary)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 42)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                    .fill(Color.primary.opacity(0.06))
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            HStack(spacing: 8) {
+                                Button {
+                                    store.deleteDialDigit()
+                                } label: {
+                                    Image(systemName: "delete.left.fill")
+                                        .frame(width: 36, height: 30)
+                                }
+                                .buttonStyle(SecondaryButtonStyle())
+                                .disabled(store.dialNumber.isEmpty)
+                                .help("删除最后一位")
+
+                                Button {
+                                    Task { await store.dial(store.dialNumber) }
+                                } label: {
+                                    Label("呼叫", systemImage: "phone.fill")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.green)
+                                .disabled(store.dialNumber.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                                Button {
+                                    Task { await store.hangUpCall() }
+                                } label: {
+                                    Label("挂断", systemImage: "phone.down.fill")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Theme.danger)
+                                .help("挂断当前通话")
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
-                        .disabled(store.dialNumber.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .frame(width: 300)
+                        Spacer(minLength: 0)
                     }
-                    Text("拨号会调用系统 CALL Intent；若系统限制 shell 直接拨号，将自动回退为打开拨号盘。")
+                    Text("使用拨号盘输入号码；点击「呼叫」调用系统 CALL Intent（若系统限制 shell 直接拨号，将自动回退打开拨号盘）。来电或通话中可点击「挂断」结束通话。")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -603,6 +672,8 @@ struct PhoneHubView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 50)
     }
+
+    private static let dialKeys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
 
     private func formattedDate(_ date: Date) -> String {
         let formatter = DateFormatter()

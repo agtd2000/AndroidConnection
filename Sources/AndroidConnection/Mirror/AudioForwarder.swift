@@ -43,6 +43,8 @@ final class AudioForwarder {
         self.serial = serial
     }
 
+    var isCapturing: Bool { running }
+
     func start(source: String = "output", gain: Float = 1.0, recordURL: URL? = nil, monitor: Bool = true) async {
         guard !running else { return }
         self.sourceName = source
