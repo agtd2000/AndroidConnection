@@ -66,7 +66,7 @@ struct AppsView: View {
                 )
                 .frame(maxWidth: 320)
 
-                Toggle("显示系统应用", isOn: $store.showSystemApps)
+                SettingToggle(title: "显示系统应用", isOn: $store.showSystemApps)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .font(.callout)

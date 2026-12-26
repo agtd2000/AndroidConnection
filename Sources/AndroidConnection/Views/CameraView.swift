@@ -49,8 +49,8 @@ struct CameraView: View {
             if store.isStarting {
                 ProgressView().controlSize(.small)
             }
-            Picker(
-                "摄像头",
+            SegmentedChoiceBar(
+                options: CameraFacing.allCases.map { ChoiceOption(value: $0, title: $0.shortTitle) },
                 selection: Binding(
                     get: { store.facing },
                     set: { newValue in
@@ -58,13 +58,7 @@ struct CameraView: View {
                         Task { await store.switchFacing(newValue) }
                     }
                 )
-            ) {
-                ForEach(CameraFacing.allCases) { facing in
-                    Text(facing.shortTitle).tag(facing)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+            )
             .frame(width: 124)
             .disabled(store.isStarting || store.isRecording)
 

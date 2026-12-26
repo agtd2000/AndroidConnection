@@ -3,7 +3,7 @@ import AppKit
 
 enum AppInfo {
     static let name = "AndroidConnection"
-    static let version = "1.2.38"
+    static let version = "1.2.39"
     static let build = "1"
     static let scrcpyServerVersion = "5.0.1"
 }
@@ -79,7 +79,7 @@ struct KeyboardMappingEditor: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
 
-            Toggle("方向键在 App 内模拟滑动", isOn: $settings.arrowKeysSwipeInApps)
+            SettingToggle(title: "方向键在 App 内模拟滑动", isOn: $settings.arrowKeysSwipeInApps)
                 .help("桌面使用方向键导航；第三方 App 通常不响应方向键，开启后自动改为上/下/左/右滑动")
             Text("开启后，检测到当前不是桌面时，上下左右键会改为发送滑动；桌面仍使用方向键移动焦点。自定义键盘映射优先于该行为。")
                 .font(.caption2)
@@ -374,24 +374,18 @@ struct SettingsContent: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "界面缩放与文字", subtitle: "整体界面比例、字号与字体")
-                Picker("界面缩放", selection: $settings.uiScale) {
-                    ForEach(UIScale.allCases) { scale in
-                        Text(scale.title).tag(scale)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Picker("文字大小", selection: $settings.textSize) {
-                    ForEach(TextSizeOption.allCases) { size in
-                        Text(size.title).tag(size)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Picker("字体", selection: $settings.fontChoice) {
-                    ForEach(FontChoice.allCases) { choice in
-                        Text(choice.title).tag(choice)
-                    }
-                }
-                .pickerStyle(.segmented)
+                SegmentedChoiceBar(
+                    options: UIScale.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.uiScale
+                )
+                SegmentedChoiceBar(
+                    options: TextSizeOption.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.textSize
+                )
+                SegmentedChoiceBar(
+                    options: FontChoice.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.fontChoice
+                )
                 if settings.fontChoice == .custom {
                     Menu {
                         ForEach(ThemeRuntime.cjkFontFamilies(), id: \.self) { family in
@@ -427,13 +421,13 @@ struct SettingsContent: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "启动与窗口", subtitle: "登录时启动、关闭窗口行为与菜单栏图标")
-                Toggle("登录 macOS 时自动启动", isOn: $settings.launchAtLogin)
-                Picker("关闭主窗口时", selection: $settings.closeWindowBehavior) {
-                    ForEach(WindowCloseBehavior.allCases) { behavior in
-                        Text(behavior.title).tag(behavior)
-                    }
-                }
-                Toggle("在菜单栏显示图标", isOn: $settings.showMenuBarIcon)
+                SettingToggle(title: "登录 macOS 时自动启动", isOn: $settings.launchAtLogin)
+                ThemePicker(
+                    title: "关闭主窗口时",
+                    options: WindowCloseBehavior.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.closeWindowBehavior
+                )
+                SettingToggle(title: "在菜单栏显示图标", isOn: $settings.showMenuBarIcon)
                 Text("「保留在菜单栏」时关闭窗口不会退出应用，可从菜单栏图标或 Dock 图标重新打开主窗口；隐藏菜单栏图标后仍可从 Dock 重新打开。登录启动使用系统 SMAppService 注册当前应用。")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -448,23 +442,23 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "投屏", subtitle: "基于硬件解码的实时画面")
 
-            Picker("画质", selection: $settings.quality) {
-                ForEach(MirrorQuality.allCases) { quality in
-                    Text(quality.title).tag(quality)
-                }
-            }
-            Picker("码率", selection: $settings.bitrateMbps) {
-                ForEach([4, 8, 12, 16], id: \.self) { value in
-                    Text("\(value) Mbps").tag(value)
-                }
-            }
-            Picker("帧率", selection: $settings.mirrorFrameRate) {
-                ForEach([30, 60, 90, 120], id: \.self) { value in
-                    Text("\(value) fps").tag(value)
-                }
-            }
-            Toggle("转发手机播放声音到 Mac", isOn: $settings.audioForwarding)
-            Toggle("使用手机麦克风（应用内监听）", isOn: $settings.phoneMicrophoneEnabled)
+            ThemePicker(
+                title: "画质",
+                options: MirrorQuality.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                selection: $settings.quality
+            )
+            ThemePicker(
+                title: "码率",
+                options: [4, 8, 12, 16].map { ChoiceOption(value: $0, title: "\($0) Mbps") },
+                selection: $settings.bitrateMbps
+            )
+            ThemePicker(
+                title: "帧率",
+                options: [30, 60, 90, 120].map { ChoiceOption(value: $0, title: "\($0) fps") },
+                selection: $settings.mirrorFrameRate
+            )
+            SettingToggle(title: "转发手机播放声音到 Mac", isOn: $settings.audioForwarding)
+            SettingToggle(title: "使用手机麦克风（应用内监听）", isOn: $settings.phoneMicrophoneEnabled)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("麦克风音量")
@@ -473,13 +467,13 @@ struct SettingsContent: View {
                         .font(Theme.font(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.accent)
                 }
-                Slider(value: $settings.micGainPercent, in: 50...300, step: 5)
+                ThemeSlider(value: $settings.micGainPercent, range: 50...300, step: 5)
                     .disabled(!settings.phoneMicrophoneEnabled)
             }
             Text("开启「使用手机麦克风」后，投屏音频通道改为采集手机麦克风并实时播放到 Mac，可调节 50%～300% 增益（默认 150%）。macOS 将音频输入切换为虚拟设备需要 Apple 签名的 CoreAudio 驱动，本应用不安装系统驱动，因此提供的是应用内监听；可在「音频 MIDI 设置」中把输出环回到需要的软件。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
-            Toggle("投屏时关闭手机屏幕（关闭则保持常亮）", isOn: $settings.autoScreenOff)
+            SettingToggle(title: "投屏时关闭手机屏幕（关闭则保持常亮）", isOn: $settings.autoScreenOff)
             Text("开启后投屏 3 秒自动熄灭手机物理屏幕；关闭后不主动熄灭手机屏幕。打开投屏时会把手机自动锁屏临时延长到 5 分钟（300 秒），停止投屏或退出应用后恢复原值。两种状态都只影响手机屏幕，投屏画面、点击和键盘操作始终可用。优先通过 scrcpy 控制通道关闭显示电源，物理屏幕熄灭但 SurfaceFlinger 继续合成；若控制通道不可用，则回退到最低亮度。音频捕获需要 Android 13 或更高版本。画质与码率修改只重启画面，不会打断音频。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -492,7 +486,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "输入框发送方式", subtitle: "投屏输入栏中的回车键行为")
-                Toggle("按 Enter 直接发送，Shift + Enter 换行", isOn: $settings.enterToSend)
+                SettingToggle(title: "按 Enter 直接发送，Shift + Enter 换行", isOn: $settings.enterToSend)
                 Text("开启后，在投屏输入栏中按 Enter 立即发送文字与附件；Shift + Enter 插入换行。关闭后 Enter 与 Shift + Enter 都用于换行，需要点击发送按钮发送。")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -507,59 +501,59 @@ struct SettingsContent: View {
             SectionHeader(title: "鼠标映射", subtitle: "投屏画面中的按键与滚轮方向")
 
             HStack(spacing: 12) {
-                Picker("右键短按", selection: $settings.mouseMapping.right) {
-                    ForEach(MouseButtonAction.allCases) { action in
-                        Text(action.title).tag(action)
-                    }
-                }
+                ThemePicker(
+                    title: "右键短按",
+                    options: MouseButtonAction.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.mouseMapping.right
+                )
                 .frame(maxWidth: .infinity)
-                Picker("右键长按（暂不可用）", selection: $settings.mouseMapping.rightLong) {
-                    ForEach(MouseButtonAction.allCases) { action in
-                        Text(action.title).tag(action)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .disabled(true)
-                .help("投屏中长按与短按目前无法可靠区分，长按映射已停用")
-            }
-            HStack(spacing: 12) {
-                Picker("中键短按", selection: $settings.mouseMapping.middle) {
-                    ForEach(MouseButtonAction.allCases) { action in
-                        Text(action.title).tag(action)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                Picker("中键长按（暂不可用）", selection: $settings.mouseMapping.middleLong) {
-                    ForEach(MouseButtonAction.allCases) { action in
-                        Text(action.title).tag(action)
-                    }
-                }
+                ThemePicker(
+                    title: "右键长按（暂不可用）",
+                    options: MouseButtonAction.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.mouseMapping.rightLong
+                )
                 .frame(maxWidth: .infinity)
                 .disabled(true)
                 .help("投屏中长按与短按目前无法可靠区分，长按映射已停用")
             }
             HStack(spacing: 12) {
-                Picker("第 4 键", selection: $settings.mouseMapping.fourth) {
-                    ForEach(MouseButtonAction.allCases) { action in
-                        Text(action.title).tag(action)
-                    }
-                }
+                ThemePicker(
+                    title: "中键短按",
+                    options: MouseButtonAction.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.mouseMapping.middle
+                )
                 .frame(maxWidth: .infinity)
-                Picker("第 5 键", selection: $settings.mouseMapping.fifth) {
-                    ForEach(MouseButtonAction.allCases) { action in
-                        Text(action.title).tag(action)
-                    }
-                }
+                ThemePicker(
+                    title: "中键长按（暂不可用）",
+                    options: MouseButtonAction.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.mouseMapping.middleLong
+                )
+                .frame(maxWidth: .infinity)
+                .disabled(true)
+                .help("投屏中长按与短按目前无法可靠区分，长按映射已停用")
+            }
+            HStack(spacing: 12) {
+                ThemePicker(
+                    title: "第 4 键",
+                    options: MouseButtonAction.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.mouseMapping.fourth
+                )
+                .frame(maxWidth: .infinity)
+                ThemePicker(
+                    title: "第 5 键",
+                    options: MouseButtonAction.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                    selection: $settings.mouseMapping.fifth
+                )
                 .frame(maxWidth: .infinity)
             }
-            Picker("滚轮方向", selection: $settings.scrollDirection) {
-                ForEach(MouseScrollDirection.allCases) { direction in
-                    Text(direction.title).tag(direction)
-                }
-            }
+            ThemePicker(
+                title: "滚轮方向",
+                options: MouseScrollDirection.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                selection: $settings.scrollDirection
+            )
             HStack {
                 Text("滚轮滚动幅度")
-                Slider(value: $settings.scrollStep, in: 0.05...0.40, step: 0.01)
+                ThemeSlider(value: $settings.scrollStep, range: 0.05...0.40, step: 0.01)
                 Text("\(Int(settings.scrollStep * 100))%")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -610,8 +604,8 @@ struct SettingsContent: View {
             folderRow(title: "视频录像保存位置", icon: "video", folder: $settings.videoSaveFolder)
             folderRow(title: "手机录音保存位置", icon: "waveform", folder: $settings.audioRecordingFolder)
 
-            Toggle("上传时忽略并清理 .DS_Store", isOn: $settings.hideDSStore)
-            Toggle("默认显示以 . 开头的隐藏文件", isOn: $settings.hideDotFiles)
+            SettingToggle(title: "上传时忽略并清理 .DS_Store", isOn: $settings.hideDSStore)
+            SettingToggle(title: "默认显示以 . 开头的隐藏文件", isOn: $settings.hideDotFiles)
             Text("下载的文件、相机照片与录像、手机录音分别保存到上述目录，并在 Finder 中自动定位。选择文件夹时可创建新目录。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -624,20 +618,20 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "连接与 ADB", subtitle: "同时连接时选择自动、优先或仅使用某种传输")
 
-            Picker("同时连接时优先使用", selection: $settings.connectionPreference) {
-                ForEach(ConnectionPreference.allCases) { preference in
-                    Text(preference.title).tag(preference)
-                }
-            }
+            ThemePicker(
+                title: "同时连接时优先使用",
+                options: ConnectionPreference.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                selection: $settings.connectionPreference
+            )
             Text(settings.connectionPreference.detail)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
 
-            Picker("ADB 服务端口", selection: $settings.adbPort) {
-                Text("5037（默认）").tag(5037)
-                Text("5038（备用）").tag(5038)
-                Text("5039（备用）").tag(5039)
-            }
+            ThemePicker(
+                title: "ADB 服务端口",
+                options: [5037, 5038, 5039].map { ChoiceOption(value: $0, title: $0 == 5037 ? "5037（默认）" : "\($0)（备用）") },
+                selection: $settings.adbPort
+            )
             Text("切换端口会重启本应用的 ADB 服务。USB 设备同一时刻只能被一个 adb server 占用；若 5037 已被 Android Studio 等程序使用，请先退出对方或将本应用切到备用端口。“仅 USB / 仅 Wi-Fi”会忽略另一种传输，不会再自动连接它。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -649,7 +643,7 @@ struct SettingsContent: View {
     private var clipboardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "剪贴板", subtitle: "Mac 与手机双向同步")
-            Toggle("手机复制的内容自动同步到 Mac 剪贴板", isOn: $settings.syncDeviceClipboard)
+            SettingToggle(title: "手机复制的内容自动同步到 Mac 剪贴板", isOn: $settings.syncDeviceClipboard)
             Text("通过 scrcpy 控制通道以 shell 权限读取手机剪贴板，绕过 Android 10+ 的后台读取限制；中文与 emoji 可直接从 Mac 输入。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -662,7 +656,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "无线连接", subtitle: "USB 与 Wi-Fi ADB")
 
-            Toggle("自动重连已保存的无线设备", isOn: $settings.autoConnect)
+            SettingToggle(title: "自动重连已保存的无线设备", isOn: $settings.autoConnect)
 
             if devices.savedDevices.isEmpty {
                 Text("还没有保存的无线设备。连接一次后会出现在这里。")

@@ -10,13 +10,10 @@ struct ConnectSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Picker("连接方式", selection: $vm.mode) {
-                ForEach(ConnectMode.allCases) { item in
-                    Text(item.rawValue).tag(item)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            SegmentedChoiceBar(
+                options: ConnectMode.allCases.map { ChoiceOption(value: $0, title: $0.rawValue) },
+                selection: $vm.mode
+            )
             .padding(.horizontal, 22)
             .padding(.bottom, 14)
 

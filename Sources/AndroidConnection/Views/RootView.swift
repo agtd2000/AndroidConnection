@@ -21,8 +21,8 @@ struct RootView: View {
                 .environmentObject(model.devices)
         }
         .frame(
-            minWidth: (model.mirrorMini ? 320 : 1020) / max(0.3, runtime.uiScale),
-            minHeight: (model.mirrorMini ? 220 : 680) / max(0.3, runtime.uiScale)
+            minWidth: model.mirrorMini ? 320 : 1020,
+            minHeight: model.mirrorMini ? 220 : 680
         )
         .id("\(settings.appTheme.rawValue)-\(settings.appearanceMode.rawValue)-\(settings.uiScale.rawValue)-\(settings.textSize.rawValue)-\(settings.fontChoice.rawValue)-\(settings.customFontName)")
         .preferredColorScheme(settings.appearanceMode.colorScheme)

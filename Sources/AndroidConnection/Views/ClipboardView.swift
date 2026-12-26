@@ -46,7 +46,7 @@ struct ClipboardView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Toggle("自动发送 Mac 剪贴板", isOn: $store.autoSync)
+            SettingToggle(title: "自动发送 Mac 剪贴板", isOn: $store.autoSync)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .font(.callout)

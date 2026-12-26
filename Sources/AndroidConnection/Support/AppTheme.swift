@@ -298,29 +298,14 @@ final class ThemeRuntime: ObservableObject {
     }
 }
 
+/// UI scale is applied to text and icon sizes (via `Theme.font`) rather than a
+/// view transform, so there is no coordinate-space mismatch: pointer
+/// positions, hover, scrolling and menu anchoring always match what is drawn.
 struct AppScaleContainer<Content: View>: View {
-    @ObservedObject private var runtime = ThemeRuntime.shared
     let content: () -> Content
 
     var body: some View {
-        GeometryReader { proxy in
-            let scale = max(0.3, runtime.uiScale)
-            if scale > 1.001 {
-                let logicalWidth = max(proxy.size.width / scale, 1020)
-                let logicalHeight = max(proxy.size.height / scale, 680)
-                ScrollView(.horizontal, showsIndicators: true) {
-                    content()
-                        .frame(width: logicalWidth, height: logicalHeight)
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .frame(width: logicalWidth * scale, height: logicalHeight * scale, alignment: .topLeading)
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            } else {
-                content()
-                    .frame(width: proxy.size.width / scale, height: proxy.size.height / scale)
-                    .scaleEffect(scale, anchor: .topLeading)
-            }
-        }
+        content()
     }
 }
 

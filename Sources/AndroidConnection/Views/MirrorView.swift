@@ -479,21 +479,19 @@ struct MirrorView: View {
 
             Spacer()
 
-            Picker("画质", selection: qualityBinding) {
-                ForEach(MirrorQuality.allCases) { quality in
-                    Text(quality.title).tag(quality)
-                }
-            }
-            .pickerStyle(.menu)
+            ThemePicker(
+                title: nil,
+                options: MirrorQuality.allCases.map { ChoiceOption(value: $0, title: $0.title) },
+                selection: qualityBinding
+            )
             .frame(width: 168)
             .help("投屏分辨率")
 
-            Picker("码率", selection: bitrateBinding) {
-                ForEach([4, 8, 12, 16], id: \.self) { value in
-                    Text("\(value) Mbps").tag(value)
-                }
-            }
-            .pickerStyle(.menu)
+            ThemePicker(
+                title: nil,
+                options: [4, 8, 12, 16].map { ChoiceOption(value: $0, title: "\($0) Mbps") },
+                selection: bitrateBinding
+            )
             .frame(width: 108)
             .help("视频码率")
 

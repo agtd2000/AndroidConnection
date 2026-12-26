@@ -153,7 +153,7 @@ struct ControlCenterView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
-                    Slider(value: $store.brightnessPercent, in: 0...100) { editing in
+                    ThemeSlider(value: $store.brightnessPercent, range: 0...100) { editing in
                         if !editing {
                             let target = store.brightnessPercent
                             Task { await store.setBrightness(target) }
@@ -188,9 +188,9 @@ struct ControlCenterView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Slider(
+                    ThemeSlider(
                         value: $store.mediaVolume,
-                        in: 0...max(1, store.mediaVolumeMaximum),
+                        range: 0...max(1, store.mediaVolumeMaximum),
                         step: 1
                     ) { editing in
                         if !editing {
@@ -434,8 +434,8 @@ private struct RingerControlCard: View {
                 Spacer(minLength: 0)
             }
 
-            Picker(
-                "铃声模式",
+            SegmentedChoiceBar(
+                options: RingerMode.allCases.map { ChoiceOption(value: $0, title: $0.title) },
                 selection: Binding(
                     get: { store.ringerMode },
                     set: { mode in
@@ -443,13 +443,7 @@ private struct RingerControlCard: View {
                         Task { await store.setRinger(mode) }
                     }
                 )
-            ) {
-                ForEach(RingerMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+            )
             .disabled(store.isBusy)
         }
         .padding(13)
