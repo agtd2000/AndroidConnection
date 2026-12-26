@@ -312,6 +312,7 @@ struct AndroidConnectionApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(model.devices)
+                .environmentObject(model.settings)
         }
         .defaultSize(width: 1180, height: AndroidConnectionApp.defaultWindowHeight)
         .windowToolbarStyle(.unifiedCompact)

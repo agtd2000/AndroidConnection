@@ -15,7 +15,7 @@ struct AppsView: View {
             Divider()
             content
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .onAppear {
             if store.apps.isEmpty {
                 Task { await store.load() }

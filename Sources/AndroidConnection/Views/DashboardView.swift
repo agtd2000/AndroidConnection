@@ -21,7 +21,7 @@ struct DashboardView: View {
             .padding(.horizontal, 26)
             .padding(.vertical, 20)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .onAppear {
             Task { await devices.refreshDetails(force: true) }
         }

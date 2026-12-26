@@ -3,7 +3,7 @@ import AppKit
 
 enum AppInfo {
     static let name = "AndroidConnection"
-    static let version = "1.2.33"
+    static let version = "1.2.34"
     static let build = "1"
     static let scrcpyServerVersion = "5.0.1"
 }
@@ -137,30 +137,78 @@ struct KeyboardMappingEditor: View {
     }
 }
 
+enum SettingsCategory: String, CaseIterable, Identifiable {
+    case appearance
+    case mirror
+    case input
+    case files
+    case connection
+    case about
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .appearance: return "外观"
+        case .mirror: return "投屏与画质"
+        case .input: return "键盘与鼠标"
+        case .files: return "文件与剪贴板"
+        case .connection: return "连接与诊断"
+        case .about: return "关于"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .appearance: return "主题配色、浅色 / 深色与界面预览"
+        case .mirror: return "画质、码率、声音转发与熄屏策略"
+        case .input: return "投屏键盘映射、鼠标按键与滚轮"
+        case .files: return "下载目录、隐藏文件与剪贴板同步"
+        case .connection: return "ADB 端口、无线设备与运行时诊断"
+        case .about: return "应用信息与版本"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .appearance: return "paintpalette.fill"
+        case .mirror: return "rectangle.on.rectangle"
+        case .input: return "keyboard.fill"
+        case .files: return "folder.fill"
+        case .connection: return "antenna.radiowaves.left.and.right"
+        case .about: return "info.circle.fill"
+        }
+    }
+}
+
+@MainActor
+final class SettingsNavigationState: ObservableObject {
+    @Published var category: SettingsCategory = .appearance
+}
+
 struct SettingsContent: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var devices: DeviceStore
 
     @StateObject private var vm = SettingsViewModel()
+    @StateObject private var nav = SettingsNavigationState()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                mirrorSection
-                keyboardSection
-                mouseSection
-                fileSection
-                connectionSection
-                wirelessSection
-                clipboardSection
-                diagnosticSection
-                aboutSection
+        HStack(spacing: 0) {
+            settingsRail
+            Divider().opacity(0.5)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    categoryContent
+                }
+                .padding(.horizontal, 26)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 920, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 20)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .task {
             await vm.loadDiagnostics()
         }
@@ -187,19 +235,144 @@ struct SettingsContent: View {
         }
     }
 
+    private var settingsRail: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 32, height: 32)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("设置")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("个性化与连接")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 14)
+
+            ForEach(SettingsCategory.allCases) { category in
+                SettingsCategoryRow(
+                    category: category,
+                    isSelected: nav.category == category
+                ) {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        nav.category = category
+                    }
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            if let banner = vm.banner {
+                StatusPill(text: banner, color: Theme.accent, icon: "checkmark.circle.fill")
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
+            }
+            Text("AndroidConnection \(AppInfo.version)")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 6)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 20)
+        .padding(.bottom, 14)
+        .frame(width: 204, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(
+            LinearGradient(
+                colors: [Theme.accent.opacity(0.07), Color.clear],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+    }
+
+    @ViewBuilder
+    private var categoryContent: some View {
+        switch nav.category {
+        case .appearance:
+            appearanceSection
+        case .mirror:
+            mirrorSection
+        case .input:
+            VStack(alignment: .leading, spacing: 16) {
+                keyboardSection
+                mouseSection
+            }
+        case .files:
+            VStack(alignment: .leading, spacing: 16) {
+                fileSection
+                clipboardSection
+            }
+        case .connection:
+            VStack(alignment: .leading, spacing: 16) {
+                connectionSection
+                wirelessSection
+                diagnosticSection
+            }
+        case .about:
+            aboutSection
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("设置")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
-                Text("投屏、连接优先级、ADB 端口与剪贴板")
+                Text(nav.category.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            if let banner = vm.banner {
-                StatusPill(text: banner, color: Theme.accent, icon: "checkmark.circle.fill")
+        }
+    }
+
+    // MARK: - Appearance
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "外观模式", subtitle: "跟随系统，或固定为浅色 / 深色")
+                HStack(spacing: 10) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        AppearanceModeButton(
+                            mode: mode,
+                            isSelected: settings.appearanceMode == mode
+                        ) {
+                            settings.appearanceMode = mode
+                        }
+                    }
+                }
             }
+            .card()
+
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "主题配色", subtitle: "选择强调色与背景氛围，立即应用到整个应用")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 166, maximum: 230), spacing: 12)], spacing: 12) {
+                    ForEach(AppTheme.allCases) { theme in
+                        ThemeOptionCard(
+                            theme: theme,
+                            isSelected: settings.appTheme == theme
+                        ) {
+                            settings.appTheme = theme
+                        }
+                    }
+                }
+                Text("主题会改变侧边栏选中态、按钮、图标与背景渐变；界面偏好保存在本机。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .card()
+
+            ThemeShowcaseCard(theme: settings.appTheme)
         }
     }
 
@@ -511,6 +684,239 @@ struct SettingsContent: View {
 
 }
 
+
+
+struct SettingsCategoryRow: View {
+    let category: SettingsCategory
+    let isSelected: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: category.icon)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(isSelected ? Theme.accent : .secondary)
+                    .frame(width: 20)
+                Text(category.title)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? Theme.accent.opacity(0.14) : (hover.isHovered ? Color.primary.opacity(0.05) : Color.clear))
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Capsule()
+                        .fill(Theme.accent)
+                        .frame(width: 3, height: 16)
+                        .offset(x: -1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovered = $0 }
+    }
+}
+
+private struct AppearanceModeButton: View {
+    let mode: AppearanceMode
+    let isSelected: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                ZStack {
+                    Circle()
+                        .fill(isSelected ? Theme.accent.opacity(0.16) : Color.primary.opacity(0.05))
+                    Image(systemName: mode.icon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(isSelected ? Theme.accent : .secondary)
+                }
+                .frame(width: 38, height: 38)
+                Text(mode.title)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Theme.accent.opacity(0.09) : (hover.isHovered ? Color.primary.opacity(0.035) : Color.clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? Theme.accent.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: isSelected ? 1.5 : 1)
+            )
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(6)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovered = $0 }
+    }
+}
+
+private struct ThemeOptionCard: View {
+    let theme: AppTheme
+    let isSelected: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        let palette = theme.palette
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    LinearGradient(
+                        colors: [palette.accentDeep, palette.accent, palette.highlight],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    HStack(spacing: 5) {
+                        Image(systemName: theme.icon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.95))
+                        Spacer()
+                        Circle().fill(palette.soft.opacity(0.9)).frame(width: 9, height: 9)
+                        Circle().fill(.white.opacity(0.45)).frame(width: 9, height: 9)
+                    }
+                    .padding(10)
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+                            .padding(8)
+                    }
+                }
+                .frame(height: 52)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(theme.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(theme.subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Color(nsColor: .controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? palette.accent : Color.primary.opacity(hover.isHovered ? 0.20 : 0.08),
+                        lineWidth: isSelected ? 2 : 1
+                    )
+            )
+            .shadow(color: palette.accent.opacity(hover.isHovered ? 0.20 : 0.05), radius: hover.isHovered ? 10 : 4, y: 3)
+            .scaleEffect(hover.isHovered ? 1.012 : 1)
+            .animation(.easeOut(duration: 0.14), value: hover.isHovered)
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.isHovered = $0 }
+    }
+}
+
+private struct ThemeShowcaseCard: View {
+    let theme: AppTheme
+
+    var body: some View {
+        let palette = theme.palette
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "界面预览", subtitle: "当前主题：\(theme.title) · \(theme.subtitle)")
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(LinearGradient(colors: [palette.accentDeep, palette.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 18, height: 18)
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color.primary.opacity(0.16))
+                            .frame(width: 48, height: 7)
+                    }
+                    ForEach(0..<3, id: \.self) { index in
+                        HStack(spacing: 6) {
+                            Circle().fill(index == 1 ? palette.accent : Color.primary.opacity(0.18)).frame(width: 8, height: 8)
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(index == 1 ? palette.accent.opacity(0.45) : Color.primary.opacity(0.12))
+                                .frame(width: index == 1 ? 66 : 52, height: 6)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(index == 1 ? palette.accent.opacity(0.12) : Color.clear)
+                        )
+                    }
+                }
+                .padding(10)
+                .frame(width: 138)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.accent.opacity(0.055)))
+
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.22)).frame(width: 96, height: 9)
+                            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.09)).frame(width: 142, height: 6)
+                        }
+                        Spacer()
+                        Circle()
+                            .fill(palette.accent.opacity(0.18))
+                            .frame(width: 30, height: 30)
+                            .overlay(Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.accent))
+                    }
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(palette.accent.opacity(0.13))
+                            Image(systemName: "iphone")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                        }
+                        .frame(width: 34, height: 34)
+                        VStack(alignment: .leading, spacing: 4) {
+                            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.17)).frame(width: 72, height: 7)
+                            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.08)).frame(width: 108, height: 5)
+                        }
+                        Spacer()
+                        Text("主按钮")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(LinearGradient(colors: [palette.accentDeep, palette.accent], startPoint: .leading, endPoint: .trailing))
+                            )
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(palette.accent.opacity(0.18), lineWidth: 1))
+                }
+            }
+        }
+        .card()
+    }
+}
 
 @MainActor
 final class SettingsViewModel: ObservableObject {

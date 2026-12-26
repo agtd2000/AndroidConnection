@@ -43,7 +43,7 @@ struct MirrorView: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: ui.showComposer)
-        .background((ui.fullscreen || ui.mini) ? Color.black : Color(nsColor: .windowBackgroundColor))
+        .background((ui.fullscreen || ui.mini) ? Color.black : Color.clear)
         .onChange(of: model.settings.quality) { _ in
             if session.isRunning && !session.isTransitioning { Task { await session.restartVideoOnly() } }
         }
@@ -124,7 +124,7 @@ struct MirrorView: View {
 
     private var videoStage: some View {
         ZStack {
-            ((ui.fullscreen || ui.mini) ? Color.black : Color(nsColor: .windowBackgroundColor))
+            ((ui.fullscreen || ui.mini) ? Color.black : Color.clear)
             MirrorPlayerRepresentable(session: session)
                 .aspectRatio(videoAspect, contentMode: .fit)
 

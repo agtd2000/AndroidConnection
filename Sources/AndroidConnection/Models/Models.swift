@@ -7,6 +7,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case photos
     case apps
     case mirror
+    case camera
     case clipboard
     case settings
 
@@ -20,6 +21,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .photos: return "照片"
         case .apps: return "应用"
         case .mirror: return "投屏"
+        case .camera: return "相机"
         case .clipboard: return "剪贴板"
         case .settings: return "设置"
         }
@@ -33,6 +35,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .photos: return "photo.on.rectangle.angled"
         case .apps: return "square.grid.2x2"
         case .mirror: return "rectangle.on.rectangle"
+        case .camera: return "camera.fill"
         case .clipboard: return "doc.on.clipboard"
         case .settings: return "gearshape"
         }

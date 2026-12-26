@@ -3,7 +3,7 @@
 
 --------------------------------------------------------
 
-原生 macOS（SwiftUI + AppKit）的 Android 设备管理器：USB / 无线 ADB、文件管理、**照片浏览与备份**、应用管理、实时投屏、**设备音频转发**、剪贴板、**控制中心（快捷控制 / 媒体 / 通知）**与设备诊断。
+原生 macOS（SwiftUI + AppKit）的 Android 设备管理器：USB / 无线 ADB、文件管理、**照片浏览与备份**、应用管理、实时投屏、**应用内相机**、**设备音频转发**、剪贴板、**控制中心（快捷控制 / 媒体 / 通知）**与设备诊断；支持多种主题与浅色 / 深色外观。
 
 - 通用二进制：Apple Silicon（arm64）+ Intel（x86_64）
 - 系统要求：macOS 13 或更高
@@ -71,6 +71,13 @@
 - 投屏成功 3 秒后检测手机屏幕并自动执行一次关闭；也可随时手动恢复或再次熄屏。物理熄屏使用视频控制通道 `powerMode=Off`，画面与触控继续
 - 适配 720×1600、1080×2400、1440×3200 等竖屏设备
 
+### 相机
+
+- 应用内相机页：通过 scrcpy `video_source=camera` 实时预览手机后置 / 前置摄像头画面
+- 支持切换前后摄、开启 / 关闭相机、拍照并保存 PNG 到下载文件夹
+- 取景画面保持 16:9 比例并自动居中，拍照使用当前解码帧生成原尺寸 PNG
+- **系统级虚拟摄像头限制**：把手机注册为 Zoom / 腾讯会议等应用可选的摄像头需要 Apple 签名的 CoreMediaIO 系统扩展；当前 ad-hoc 签名构建无法提供，因此这里是应用内取景与拍照
+
 ### 剪贴板
 
 - Mac → 手机：ASCII 走 `input text`；中文与 emoji 走 scrcpy 控制通道 `SET_CLIPBOARD` + `PASTE`
@@ -79,6 +86,8 @@
 
 ### 设置
 
+- 参照 NectarLink 的两栏式设置：左侧分类栏（外观 / 投屏与画质 / 键盘与鼠标 / 文件与剪贴板 / 连接与诊断 / 关于），右侧卡片内容
+- **外观**：浅色 / 深色 / 跟随系统；5 套主题配色（极光、花漾、深海、琥珀、石墨），实时改变强调色、按钮、选中态、卡片描边与背景渐变，并带界面预览
 - 连接优先级（USB / Wi‑Fi / 自动）、ADB 默认与备用端口
 - 手机剪贴板自动同步开关、下载目录、隐藏文件策略、`.DS_Store` 清理
 - 投屏画质/码率、**投屏时自动关闭手机屏幕（关闭则保持常亮）**、**手动物理熄屏**、**音频转发开关**、**可录制键盘映射**、**鼠标按键映射与滚轮方向**、无线自动重连
@@ -185,6 +194,7 @@ ANDROIDCONNECTION_ADB_PORT=5038 open build/AndroidConnection.app
 - **护屏息屏**：自动模式把亮度设为 0（部分 Xiaomi 会钳制到 2）；底部“关闭手机屏幕”按钮通过视频控制通道发送 `SET_SCREEN_POWER_MODE=OFF`，`SurfaceFlinger powerMode=Off` 时画面仍继续，但部分机型可能同时停止音频采集，停止投屏会恢复显示电源并唤醒。打开投屏时会临时把 `screen_off_timeout` 设为 300 秒，停止投屏或退出应用后恢复原值；投屏期间临时关闭 `stayon usb`，避免阻止自动锁屏。
 - **控制中心**：首次进入会读取勿扰、铃声、亮度、音量、媒体与通知；自动刷新只更新媒体和通知，避免打断正在拖动的滑杆
 - **照片**：缩略图在可见时加载，大相册首次滚动会有短暂加载；「备份新照片」按文件是否存在且大小一致判断是否跳过
+- **相机**：先在「设置 → 外观」选择主题与浅色 / 深色；进入「相机」后点「开启相机」，首次连接需要几秒推送服务端并等待首帧
 - **日志**：`~/Library/Logs/AndroidConnection/androidconnection.log`
 
 界面自检（无需屏幕录制权限，应用渲染自身窗口）：
@@ -211,10 +221,10 @@ open -n build/AndroidConnection.app --args --control-test 192.168.10.11:5555
 Sources/AndroidConnection/
 ├── App/            应用入口、AppModel
 ├── Models/         AndroidDevice、DeviceDetails、FileItem、AndroidApp
-├── Stores/         DeviceStore / FilesStore / PhotosStore / AppsStore / ClipboardStore / ControlCenterStore / SettingsStore
+├── Stores/         DeviceStore / FilesStore / PhotosStore / AppsStore / CameraStore / ClipboardStore / ControlCenterStore / SettingsStore
 ├── Mirror/         MirrorSession、AudioForwarder、H264StreamDecoder、MirrorPlayerView
 ├── Support/        ADB、ADBStream、ScrcpyControl、RemotePath、AppLog、QuickLook
-└── Views/          Root / Dashboard / ControlCenter / Files / Photos / Apps / Mirror / Clipboard / Settings / Connect
+└── Views/          Root / Dashboard / ControlCenter / Files / Photos / Apps / Mirror / Camera / Clipboard / Settings / Connect
 ```
 
 关键实现：
@@ -227,6 +237,8 @@ Sources/AndroidConnection/
 - `ScrcpyControl.swift`：独立 control-only scrcpy 服务端；`GET_CLIPBOARD` / `SET_CLIPBOARD`，UTF‑8 中文与 emoji
 - 输入注入：`adb shell input tap/swipe/keyevent/text`；Unicode 文本走控制通道粘贴
 - `ControlCenterStore.swift` / `PhotosStore.swift`：控制中心通过 ADB 命令读写勿扰、铃声、亮度、音量与媒体会话；照片页通过 MediaStore `content query` 列出图片、`content read` / `adb pull` 获取缩略图与原图并增量备份
+- `AppTheme.swift` / `SettingsStore.swift`：主题配色、浅色 / 深色 / 跟随系统与本地持久化
+- `CameraStore.swift` / `ScrcpyVideo.swift`：复用 scrcpy 服务端的相机视频源，支持前后摄切换与当前帧 PNG 拍照
 - `DeviceStore.swift`：轮询、设备名缓存、选择保持、空列表限流 `adb start-server`
 
 ## 已验证
@@ -259,6 +271,8 @@ Sources/AndroidConnection/
 - 控制中心依赖手机 ROM 的 ADB shell 能力：勿扰 / 铃声 / 亮度 / 音量 / 媒体命令较通用；手电筒在部分系统上会回退到快速设置磁贴；找手机受系统振动权限与勿扰策略影响
 - 照片页读取系统相册，不提供删除或相册管理；备份是复制到本地，不会清理手机照片
 - 通知列表只读展示，暂不支持在 Mac 上直接回复或划掉通知
+- 相机页为应用内取景与拍照，不是系统虚拟摄像头；系统级虚拟摄像头需要 Apple 签名的 CoreMediaIO 扩展，ad-hoc 构建无法提供
+- 相机流依赖手机支持 scrcpy 相机源；个别 ROM 的相机占用、权限或前后摄切换可能失败，会显示错误提示
 
 ## 故障排查
 

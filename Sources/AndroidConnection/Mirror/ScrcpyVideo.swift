@@ -31,9 +31,16 @@ final class ScrcpyVideo {
 
     var isRunning: Bool { running }
 
-    func start(maxSize: Int?, bitrate: Int) async throws {
+    func start(
+        maxSize: Int?,
+        bitrate: Int,
+        cameraFacing: String? = nil,
+        cameraFps: Int? = nil,
+        cameraTorch: Bool = false,
+        control: Bool = true
+    ) async throws {
         guard !running else { return }
-        setStatus("正在连接视频通道…")
+        setStatus(cameraFacing == nil ? "正在连接视频通道…" : "正在连接手机相机…")
 
         guard let jar = Bundle.main.url(forResource: "scrcpy-server", withExtension: "jar") else {
             throw VideoError.missingServer
@@ -54,7 +61,7 @@ final class ScrcpyVideo {
         guard forward.succeeded else { throw VideoError.message(forward.messages.trimmed) }
 
         var options = [
-            "video=true", "audio=false", "control=true",
+            "video=true", "audio=false", "control=\(control ? "true" : "false")",
             "video_codec=h264", "video_bit_rate=\(bitrate)",
             "send_device_meta=false", "send_frame_meta=false", "send_stream_meta=false",
             "send_dummy_byte=true", "tunnel_forward=true",
@@ -62,6 +69,16 @@ final class ScrcpyVideo {
         ]
         if let maxSize {
             options.append("max_size=\(maxSize)")
+        }
+        if let cameraFacing {
+            options.append("video_source=camera")
+            options.append("camera_facing=\(cameraFacing)")
+            if let cameraFps {
+                options.append("camera_fps=\(cameraFps)")
+            }
+            if cameraTorch {
+                options.append("camera_torch=true")
+            }
         }
         let command = "CLASSPATH=\(remoteJar) app_process / com.genymobile.scrcpy.Server 5.0.1 "
             + options.joined(separator: " ")
@@ -89,30 +106,36 @@ final class ScrcpyVideo {
         }
 
         // The control socket is the second connection accepted by the server.
-        var controlFD: Int32?
-        for _ in 0..<30 {
-            if let fd = Self.connect(port: port) {
-                controlFD = fd
-                break
+        var openedControlFD: Int32?
+        if control {
+            for _ in 0..<30 {
+                if let fd = Self.connect(port: port) {
+                    openedControlFD = fd
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        guard let controlFD else {
-            close(videoFD)
-            throw VideoError.connectFailed
+            guard let fd = openedControlFD else {
+                close(videoFD)
+                throw VideoError.connectFailed
+            }
+            self.controlFD = fd
+        } else {
+            self.controlFD = -1
         }
 
         self.videoFD = videoFD
-        self.controlFD = controlFD
         running = true
-        setStatus("视频已连接")
-        AppLog.write("video start serial=\(serial) port=\(port) scid=\(hexScid) max=\(maxSize.map(String.init) ?? "native")")
+        setStatus(cameraFacing == nil ? "视频已连接" : "相机已连接")
+        AppLog.write("video start serial=\(serial) port=\(port) scid=\(hexScid) source=\(cameraFacing == nil ? "display" : "camera") max=\(maxSize.map(String.init) ?? "native") control=\(control)")
 
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
             self?.readVideoLoop(videoFD)
         }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            self?.readControlLoop(controlFD)
+        if let fd = openedControlFD {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                self?.readControlLoop(fd)
+            }
         }
     }
 

@@ -17,7 +17,7 @@ struct FilesView: View {
             Divider()
             statusBar
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .sheet(isPresented: $ui.showNewFolder) {
             TextPromptSheet(
                 title: "新建文件夹",

@@ -1,7 +1,20 @@
 import Foundation
+import AppKit
 
 @MainActor
 final class SettingsStore: ObservableObject {
+    @Published var appTheme: AppTheme {
+        didSet {
+            defaults.set(appTheme.rawValue, forKey: Keys.appTheme)
+            applyTheme()
+        }
+    }
+    @Published var appearanceMode: AppearanceMode {
+        didSet {
+            defaults.set(appearanceMode.rawValue, forKey: Keys.appearanceMode)
+            applyTheme()
+        }
+    }
     @Published var quality: MirrorQuality {
         didSet { defaults.set(quality.rawValue, forKey: Keys.quality) }
     }
@@ -85,9 +98,13 @@ final class SettingsStore: ObservableObject {
         static let arrowKeysSwipeInApps = "input.arrowKeysSwipeInApps"
         static let downloadFolder = "files.downloadFolder"
         static let savedDevices = "wifi.savedDevices"
+        static let appTheme = "appearance.theme"
+        static let appearanceMode = "appearance.mode"
     }
 
     init() {
+        appTheme = AppTheme(rawValue: defaults.string(forKey: Keys.appTheme) ?? "") ?? .aurora
+        appearanceMode = AppearanceMode(rawValue: defaults.string(forKey: Keys.appearanceMode) ?? "") ?? .system
         let defaultQuality = MirrorQuality(rawValue: defaults.string(forKey: Keys.quality) ?? "") ?? .balanced
         quality = defaultQuality
         bitrateMbps = defaults.object(forKey: Keys.bitrate) as? Int ?? 8
@@ -123,6 +140,16 @@ final class SettingsStore: ObservableObject {
             savedDevices = []
         }
         ADB.setServerPort(adbPort)
+        applyTheme()
+    }
+
+    func applyTheme() {
+        ThemeRuntime.shared.palette = appTheme.palette
+        if let name = appearanceMode.nsAppearanceName {
+            NSApplication.shared.appearance = NSAppearance(named: name)
+        } else {
+            NSApplication.shared.appearance = nil
+        }
     }
 
     static var defaultDownloadFolder: String {

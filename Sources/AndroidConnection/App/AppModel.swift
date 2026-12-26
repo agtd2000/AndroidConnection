@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var files: FilesStore?
     @Published private(set) var photos: PhotosStore?
     @Published private(set) var apps: AppsStore?
+    @Published private(set) var camera: CameraStore?
     @Published private(set) var clipboard: ClipboardStore?
     @Published private(set) var mirror: MirrorSession?
     private(set) var control: ScrcpyControl?
@@ -57,8 +58,16 @@ final class AppModel: ObservableObject {
 
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--feature-preview=photos") || arguments.contains("--feature-preview") {
+        if arguments.contains(where: { $0.hasPrefix("--feature-preview") }) {
             previewMode = true
+            if let arg = arguments.first(where: { $0.hasPrefix("--preview-theme=") }),
+               let theme = AppTheme(rawValue: String(arg.dropFirst("--preview-theme=".count))) {
+                settings.appTheme = theme
+            }
+            if let arg = arguments.first(where: { $0.hasPrefix("--preview-mode=") }),
+               let mode = AppearanceMode(rawValue: String(arg.dropFirst("--preview-mode=".count))) {
+                settings.appearanceMode = mode
+            }
             devices.injectPreviewDevice()
             let previewControls = ControlCenterStore(serial: "preview")
             previewControls.loadPreview()
@@ -66,7 +75,18 @@ final class AppModel: ObservableObject {
             let previewPhotos = PhotosStore(serial: "preview", settings: settings)
             previewPhotos.loadPreview()
             self.photos = previewPhotos
-            section = arguments.contains("--feature-preview=photos") ? .photos : .controls
+            let previewCamera = CameraStore(serial: "preview", settings: settings)
+            previewCamera.loadPreview()
+            self.camera = previewCamera
+            if arguments.contains("--feature-preview=photos") {
+                section = .photos
+            } else if arguments.contains("--feature-preview=camera") {
+                section = .camera
+            } else if arguments.contains("--feature-preview=settings") {
+                section = .settings
+            } else {
+                section = .controls
+            }
             return
         }
         #endif
@@ -91,6 +111,7 @@ final class AppModel: ObservableObject {
             files = nil
             photos = nil
             apps = nil
+            camera = nil
             clipboard = nil
             mirror = nil
             return
@@ -105,6 +126,8 @@ final class AppModel: ObservableObject {
         self.files = filesStore
         self.photos = photosStore
         self.apps = appsStore
+        let cameraStore = CameraStore(serial: serial, settings: settings)
+        self.camera = cameraStore
         self.clipboard = ClipboardStore(serial: serial, settings: settings, control: control)
         let mirror = MirrorSession(serial: serial, settings: settings, control: control)
         mirror.onStopped = { [weak self] in

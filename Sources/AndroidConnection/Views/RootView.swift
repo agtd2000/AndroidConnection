@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var devices: DeviceStore
+    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         NavigationSplitView(columnVisibility: $model.sidebarVisibility) {
@@ -11,7 +12,7 @@ struct RootView: View {
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(AmbientBackground())
         }
         .sheet(isPresented: $model.showConnectSheet) {
             ConnectSheet()
@@ -22,7 +23,10 @@ struct RootView: View {
             minWidth: model.mirrorMini ? 320 : 1020,
             minHeight: model.mirrorMini ? 220 : 680
         )
+        .id("\(settings.appTheme.rawValue)-\(settings.appearanceMode.rawValue)")
+        .preferredColorScheme(settings.appearanceMode.colorScheme)
         .environmentObject(model.devices)
+        .environmentObject(settings)
         .onChange(of: model.mirrorFullscreen) { fullscreen in
             withAnimation(.easeInOut(duration: 0.2)) {
                 model.sidebarVisibility = fullscreen ? .detailOnly : (model.mirrorMini ? .detailOnly : .all)
@@ -76,6 +80,12 @@ struct RootView: View {
             case .mirror:
                 if let mirror = model.mirror {
                     MirrorView(session: mirror)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            case .camera:
+                if let camera = model.camera {
+                    CameraView(store: camera)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

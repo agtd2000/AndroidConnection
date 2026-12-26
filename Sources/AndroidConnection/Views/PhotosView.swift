@@ -13,7 +13,7 @@ struct PhotosView: View {
             Divider()
             content
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .onAppear {
             if !store.isLoaded {
                 Task { await store.load() }

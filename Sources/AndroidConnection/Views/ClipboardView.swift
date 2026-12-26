@@ -24,7 +24,7 @@ struct ClipboardView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 18)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Theme.accent.opacity(ui.dropTargeted ? 0.8 : 0), lineWidth: 2)

@@ -13,7 +13,7 @@ struct ControlCenterView: View {
             Divider()
             content
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.clear)
         .onAppear {
             store.startAutoRefresh()
         }

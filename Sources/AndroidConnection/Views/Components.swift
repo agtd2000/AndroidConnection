@@ -2,11 +2,39 @@ import SwiftUI
 import AppKit
 
 enum Theme {
-    static let accent = Color(red: 0.18, green: 0.68, blue: 0.61)
-    static let accentDeep = Color(red: 0.09, green: 0.42, blue: 0.60)
-    static let warning = Color(red: 0.95, green: 0.62, blue: 0.24)
-    static let danger = Color(red: 0.91, green: 0.36, blue: 0.36)
+    static var accent: Color { ThemeRuntime.shared.palette.accent }
+    static var accentDeep: Color { ThemeRuntime.shared.palette.accentDeep }
+    static var highlight: Color { ThemeRuntime.shared.palette.highlight }
+    static var soft: Color { ThemeRuntime.shared.palette.soft }
+    static var warning = Color(red: 0.95, green: 0.62, blue: 0.24)
+    static var danger = Color(red: 0.91, green: 0.36, blue: 0.36)
     static let cardRadius: CGFloat = 16
+}
+
+struct AmbientBackground: View {
+    var body: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            GeometryReader { proxy in
+                let span = max(proxy.size.width, proxy.size.height)
+                ZStack {
+                    RadialGradient(
+                        colors: [ThemeRuntime.shared.palette.ambientA.opacity(0.17), .clear],
+                        center: .topLeading,
+                        startRadius: 20,
+                        endRadius: span * 0.78
+                    )
+                    RadialGradient(
+                        colors: [ThemeRuntime.shared.palette.ambientB.opacity(0.13), .clear],
+                        center: .bottomTrailing,
+                        startRadius: 20,
+                        endRadius: span * 0.82
+                    )
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
 }
 
 struct VisualEffectView: NSViewRepresentable {
@@ -36,10 +64,14 @@ struct CardModifier: ViewModifier {
             .background(
                 RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                            .fill(Theme.accent.opacity(0.035))
+                    )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+                    .strokeBorder(Theme.accent.opacity(0.10), lineWidth: 1)
             )
     }
 }
