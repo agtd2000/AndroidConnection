@@ -18,6 +18,14 @@ struct FilesView: View {
             statusBar
         }
         .background(Color.clear)
+        .overlay(alignment: .bottom) {
+            if let message = model.phoneStorage?.statusMessage ?? model.phoneStorage?.errorMessage {
+                ToastBanner(text: message, color: model.phoneStorage?.errorMessage == nil ? Theme.accent : Theme.danger)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                    .allowsHitTesting(false)
+            }
+        }
         .sheet(isPresented: $ui.showNewFolder) {
             TextPromptSheet(
                 title: "新建文件夹",
@@ -63,7 +71,7 @@ struct FilesView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("文件")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                 Text("\(model.device?.displayName ?? "设备") · \(store.currentPath)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -72,6 +80,26 @@ struct FilesView: View {
             }
 
             Spacer()
+
+            if let storage = model.phoneStorage {
+                Button {
+                    Task { await storage.toggleMount() }
+                } label: {
+                    HStack(spacing: 5) {
+                        if storage.isBusy {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: storage.isMounted ? "eject.fill" : "externaldrive.connected.to.line.below")
+                                .font(Theme.font(size: 11, weight: .semibold))
+                        }
+                        Text(storage.buttonTitle)
+                            .font(Theme.font(size: 11.5, weight: .semibold))
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(storage.isBusy)
+                .help("在本机启动只读 WebDAV 桥接，并挂载手机 /sdcard 到 Finder")
+            }
 
             HStack(spacing: 5) {
                 ToolbarIconButton(icon: "chevron.up", help: "上级目录", disabled: store.currentPath == "/") {
@@ -105,7 +133,7 @@ struct FilesView: View {
                     Toggle("显示隐藏文件", isOn: $store.showHidden)
                 } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(size: 12, weight: .medium))
                         .frame(width: 28, height: 26)
                 }
                 .menuStyle(.borderlessButton)
@@ -120,11 +148,11 @@ struct FilesView: View {
 
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
+                    .font(Theme.font(size: 11))
                     .foregroundStyle(.secondary)
                 TextField("搜索", text: $store.searchText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(Theme.font(size: 12))
                     .frame(width: 130)
             }
             .padding(.horizontal, 8)
@@ -145,14 +173,14 @@ struct FilesView: View {
                 ForEach(Array(store.breadcrumbs.enumerated()), id: \.offset) { index, crumb in
                     if index > 0 {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(Theme.font(size: 8, weight: .semibold))
                             .foregroundStyle(.tertiary)
                     }
                     Button {
                         store.navigate(to: crumb.0)
                     } label: {
                         Text(crumb.1)
-                            .font(.system(size: 11.5, weight: index == store.breadcrumbs.count - 1 ? .semibold : .regular))
+                            .font(Theme.font(size: 11.5, weight: index == store.breadcrumbs.count - 1 ? .semibold : .regular))
                             .foregroundStyle(index == store.breadcrumbs.count - 1 ? Theme.accent : .secondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
@@ -233,7 +261,7 @@ struct FilesView: View {
                 Text("权限")
                     .frame(width: 92, alignment: .trailing)
             }
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(Theme.font(size: 10.5, weight: .semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 22)
             .padding(.vertical, 7)
@@ -390,34 +418,34 @@ struct FileRow: View {
         HStack(spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: item.iconName)
-                    .font(.system(size: 13))
+                    .font(Theme.font(size: 13))
                     .foregroundStyle(tint)
                     .frame(width: 18)
                 Text(item.name)
-                    .font(.system(size: 12.5))
+                    .font(Theme.font(size: 12.5))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(item.name.hasPrefix(".") ? .secondary : .primary)
                 if item.isSymlink {
                     Image(systemName: "link")
-                        .font(.system(size: 8))
+                        .font(Theme.font(size: 8))
                         .foregroundStyle(.tertiary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(item.displaySize)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(Theme.font(size: 11.5, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .frame(width: 82, alignment: .trailing)
 
             Text(item.modified.map { Formatters.fileDate.string(from: $0) } ?? "—")
-                .font(.system(size: 11.5))
+                .font(Theme.font(size: 11.5))
                 .foregroundStyle(.secondary)
                 .frame(width: 132, alignment: .trailing)
 
             Text(item.permissions)
-                .font(.system(size: 10, design: .monospaced))
+                .font(Theme.font(size: 10, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .frame(width: 92, alignment: .trailing)
         }

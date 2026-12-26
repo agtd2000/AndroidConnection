@@ -31,7 +31,7 @@ struct DashboardView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("设备")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                 Text("在 Mac 上直接管理 Android 手机")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -62,7 +62,7 @@ struct DashboardView: View {
                 .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
 
             Image(systemName: "iphone.gen3")
-                .font(.system(size: 180, weight: .ultraLight))
+                .font(Theme.font(size: 180, weight: .ultraLight))
                 .foregroundStyle(.white.opacity(0.10))
                 .rotationEffect(.degrees(12))
                 .offset(x: 26, y: 22)
@@ -73,11 +73,11 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             Text(device?.displayName ?? "Android 设备")
-                                .font(.system(size: 25, weight: .bold, design: .rounded))
+                                .font(Theme.font(size: 25, weight: .bold, design: .rounded))
                                 .foregroundStyle(.white)
                             if let device {
                                 Text(device.connection.label)
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(Theme.font(size: 10, weight: .bold))
                                     .foregroundStyle(.white.opacity(0.95))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
@@ -85,7 +85,7 @@ struct DashboardView: View {
                             }
                         }
                         Text(subtitle(detail: detail, device: device))
-                            .font(.system(size: 12.5))
+                            .font(Theme.font(size: 12.5))
                             .foregroundStyle(.white.opacity(0.78))
                     }
 
@@ -110,7 +110,7 @@ struct DashboardView: View {
                     Spacer()
                     if let ip = detail?.ipAddress, !ip.isEmpty {
                         Label(ip, systemImage: "wifi")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(Theme.font(size: 11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.8))
                     }
                 }
@@ -142,8 +142,8 @@ struct DashboardView: View {
     private func heroButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                Text(title).font(.system(size: 12, weight: .semibold))
+                Image(systemName: icon).font(Theme.font(size: 11, weight: .semibold))
+                Text(title).font(Theme.font(size: 12, weight: .semibold))
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 13)
@@ -180,7 +180,7 @@ struct DashboardView: View {
                     Task { await devices.refreshDetails(force: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(Theme.font(size: 11, weight: .semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -195,7 +195,7 @@ struct DashboardView: View {
                     InfoRow(label: "局域网 IP", value: detail.ipAddress.isEmpty ? "USB 连接" : detail.ipAddress, icon: "network")
                     HStack(spacing: 8) {
                         Image(systemName: "battery.75")
-                            .font(.system(size: 12))
+                            .font(Theme.font(size: 12))
                             .foregroundStyle(.secondary)
                             .frame(width: 16)
                         Text("电池")
@@ -277,21 +277,21 @@ struct DashboardView: View {
                     } label: {
                         HStack(spacing: 9) {
                             Image(systemName: device.connection.icon)
-                                .font(.system(size: 12))
+                                .font(Theme.font(size: 12))
                                 .foregroundStyle(device.isReady ? Theme.accent : .secondary)
                                 .frame(width: 18)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(device.displayName)
-                                    .font(.system(size: 12.5, weight: .medium))
+                                    .font(Theme.font(size: 12.5, weight: .medium))
                                     .lineLimit(1)
                                 Text(device.secondaryName)
-                                    .font(.system(size: 10.5))
+                                    .font(Theme.font(size: 10.5))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
                             Spacer()
                             Text(device.statusLabel)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(Theme.font(size: 10.5, weight: .medium))
                                 .foregroundStyle(device.isReady ? Theme.accent : Theme.warning)
                         }
                         .padding(.horizontal, 10)
@@ -323,10 +323,10 @@ struct DashboardView: View {
                 ForEach(model.settings.savedDevices) { saved in
                     HStack(spacing: 8) {
                         Image(systemName: "wifi")
-                            .font(.system(size: 11))
+                            .font(Theme.font(size: 11))
                             .foregroundStyle(.secondary)
                         Text(saved.address)
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .font(Theme.font(size: 11.5, design: .monospaced))
                             .lineLimit(1)
                         Spacer()
                         if model.device?.serial == saved.address {
@@ -403,7 +403,7 @@ private struct BatteryInfoButton: View {
             state.show.toggle()
         } label: {
             Image(systemName: "info.circle")
-                .font(.system(size: 12, weight: .semibold))
+                .font(Theme.font(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.accent)
         }
         .buttonStyle(.plain)
@@ -426,7 +426,7 @@ struct BatteryDetailView: View {
                     .font(.headline)
                 Spacer()
                 Text("\(detail.batteryLevel)%")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 16, weight: .bold, design: .rounded))
             }
 
             Divider()
@@ -480,7 +480,7 @@ struct QuickActionTile: View {
             HStack(spacing: 9) {
                 IconBubble(icon: icon, tint: tint, size: 32)
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(Theme.font(size: 12.5, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)

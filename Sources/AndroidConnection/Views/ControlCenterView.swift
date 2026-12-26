@@ -26,7 +26,7 @@ struct ControlCenterView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("控制中心")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                 Text("\(model.device?.displayName ?? "设备") · 快捷控制、媒体播放与系统通知")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -142,14 +142,14 @@ struct ControlCenterView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Image(systemName: "sun.max.fill")
-                            .font(.system(size: 13))
+                            .font(Theme.font(size: 13))
                             .foregroundStyle(Theme.warning)
                             .frame(width: 18)
                         Text("屏幕亮度")
                             .font(.callout.weight(.medium))
                         Spacer()
                         Text("\(Int(store.brightnessPercent.rounded()))%")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .font(Theme.font(size: 12, weight: .semibold, design: .rounded))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
@@ -171,7 +171,7 @@ struct ControlCenterView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Image(systemName: store.mediaVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .font(.system(size: 13))
+                            .font(Theme.font(size: 13))
                             .foregroundStyle(Theme.accentDeep)
                             .frame(width: 18)
                         Text("媒体音量")
@@ -179,7 +179,7 @@ struct ControlCenterView: View {
                         Spacer()
                         if store.volumeAvailable {
                             Text("\(Int(store.mediaVolume.rounded())) / \(Int(store.mediaVolumeMaximum.rounded()))")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .font(Theme.font(size: 12, weight: .semibold, design: .rounded))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         } else {
@@ -224,14 +224,14 @@ struct ControlCenterView: View {
                                     )
                                 )
                             Image(systemName: now.isPlaying ? "waveform" : "music.note")
-                                .font(.system(size: 24, weight: .semibold))
+                                .font(Theme.font(size: 24, weight: .semibold))
                                 .foregroundStyle(.white)
                         }
                         .frame(width: 58, height: 58)
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text(now.title)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(Theme.font(size: 15, weight: .semibold))
                                 .lineLimit(1)
                             Text(now.subtitle)
                                 .font(.callout)
@@ -360,14 +360,14 @@ private struct QuickControlCard: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(tint.opacity(isActive ? 0.24 : 0.13))
                     Image(systemName: icon)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(Theme.font(size: 17, weight: .semibold))
                         .foregroundStyle(tint)
                 }
                 .frame(width: 38, height: 38)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(Theme.font(size: 13.5, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text(subtitle)
                         .font(.caption)
@@ -379,7 +379,7 @@ private struct QuickControlCard: View {
                     ProgressView().controlSize(.small)
                 } else if isActive {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(Theme.font(size: 15, weight: .semibold))
                         .foregroundStyle(tint)
                 }
             }
@@ -420,13 +420,13 @@ private struct RingerControlCard: View {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(Color.blue.opacity(0.13))
                     Image(systemName: store.ringerMode.icon)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(Theme.font(size: 15, weight: .semibold))
                         .foregroundStyle(Color.blue)
                 }
                 .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("铃声模式")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(Theme.font(size: 13.5, weight: .semibold))
                     Text(store.ringerMode.title)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -475,7 +475,7 @@ private struct MediaGlyphButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: prominent ? 15 : 12, weight: .semibold))
+                .font(Theme.font(size: prominent ? 15 : 12, weight: .semibold))
                 .foregroundStyle(prominent ? Color.white : Color.primary)
                 .frame(width: prominent ? 38 : 32, height: prominent ? 38 : 32)
                 .background(
@@ -511,7 +511,7 @@ private struct NotificationRow: View {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(tint.opacity(0.15))
                 Text(String(item.appName.prefix(1)))
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 14, weight: .bold, design: .rounded))
                     .foregroundStyle(tint)
             }
             .frame(width: 36, height: 36)
@@ -519,11 +519,11 @@ private struct NotificationRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(Theme.font(size: 13, weight: .semibold))
                         .lineLimit(1)
                     if item.isOngoing {
                         Text("常驻")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(Theme.font(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)

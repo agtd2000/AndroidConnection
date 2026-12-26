@@ -12,6 +12,7 @@ import Darwin
 final class AudioForwarder {
     var onStatus: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
+    var onRecordingSaved: ((URL) -> Void)?
 
     private let adb = ADB.shared
     private let serial: String
@@ -25,6 +26,12 @@ final class AudioForwarder {
     private var lastLevelUpdate = Date.distantPast
     private var reportedFirstAudio = false
     private var serverLog = ""
+    private var gain: Float = 1.0
+    private var sourceName = "output"
+    private var monitorOutput = true
+    private var recordURL: URL?
+    private var recordHandle: FileHandle?
+    private var recordDataBytes: UInt32 = 0
 
     private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
@@ -36,9 +43,13 @@ final class AudioForwarder {
         self.serial = serial
     }
 
-    func start() async {
+    func start(source: String = "output", gain: Float = 1.0, recordURL: URL? = nil, monitor: Bool = true) async {
         guard !running else { return }
-        setStatus("正在准备音频…")
+        self.sourceName = source
+        self.gain = min(3.0, max(0.05, gain))
+        self.monitorOutput = monitor
+        self.recordURL = recordURL
+        setStatus(source == "mic" ? "正在准备手机麦克风…" : "正在准备音频…")
 
         do {
             let sdkResult = try? await adb.shell("getprop ro.build.version.sdk", serial: serial, timeout: 8)
@@ -74,7 +85,7 @@ final class AudioForwarder {
             let command = "CLASSPATH=\(remoteJar) app_process / com.genymobile.scrcpy.Server 5.0.1 "
                 + "audio=true video=false control=false audio_codec=raw "
                 + "send_device_meta=false send_frame_meta=false send_stream_meta=false send_dummy_byte=true "
-                + "tunnel_forward=true scid=\(hexScid) cleanup=false log_level=info audio_source=output"
+                + "tunnel_forward=true scid=\(hexScid) cleanup=false log_level=info audio_source=\(source)"
             stream = try adb.stream(
                 arguments: ["shell", command],
                 serial: serial,
@@ -123,10 +134,15 @@ final class AudioForwarder {
             }
             socketFD = fd
 
-            try startEngine()
+            if let recordURL {
+                prepareRecordingFile(at: recordURL)
+            }
+            if monitorOutput {
+                try startEngine()
+            }
             running = true
-            setStatus("音频已开启")
-            AppLog.write("audio start serial=\(serial) port=\(port) scid=\(hexScid) push=\(push.output.trimmed)")
+            setStatus(recordURL != nil ? "正在录制手机音频…" : (source == "mic" ? "手机麦克风已开启（\(Int(gain * 100))%）" : "音频已开启"))
+            AppLog.write("audio start serial=\(serial) source=\(source) gain=\(Int(gain * 100))% port=\(port) scid=\(hexScid) push=\(push.output.trimmed)")
             DispatchQueue.global(qos: .userInteractive).async { [weak self] in
                 self?.readLoop(fd)
             }
@@ -138,7 +154,7 @@ final class AudioForwarder {
 
     func stop() {
         stopDiagnosticRecording()
-        setStatus("音频已关闭")
+        setStatus(sourceName == "mic" ? "手机麦克风已关闭" : "音频已关闭")
         teardown()
     }
 
@@ -210,8 +226,51 @@ final class AudioForwarder {
         }
     }
 
+    private func prepareRecordingFile(at url: URL) {
+        let header = Data(repeating: 0, count: 44)
+        guard FileManager.default.createFile(atPath: url.path, contents: header),
+              let handle = try? FileHandle(forWritingTo: url) else { return }
+        recordHandle = handle
+        recordURL = url
+        recordDataBytes = 0
+    }
+
+    private func finishRecordingFile() {
+        guard let handle = recordHandle, let url = recordURL else { return }
+        let dataBytes = recordDataBytes
+        var header = Data()
+        header.append(contentsOf: Array("RIFF".utf8))
+        var chunkSize = UInt32(36) + dataBytes
+        header.append(Data(bytes: &chunkSize, count: 4))
+        header.append(contentsOf: Array("WAVEfmt ".utf8))
+        var fmtSize: UInt32 = 16
+        header.append(Data(bytes: &fmtSize, count: 4))
+        var format: UInt16 = 1
+        header.append(Data(bytes: &format, count: 2))
+        var channels: UInt16 = 2
+        header.append(Data(bytes: &channels, count: 2))
+        var sampleRate: UInt32 = 48_000
+        header.append(Data(bytes: &sampleRate, count: 4))
+        var byteRate: UInt32 = 48_000 * 4
+        header.append(Data(bytes: &byteRate, count: 4))
+        var blockAlign: UInt16 = 4
+        header.append(Data(bytes: &blockAlign, count: 2))
+        var bits: UInt16 = 16
+        header.append(Data(bytes: &bits, count: 2))
+        header.append(contentsOf: Array("data".utf8))
+        var dataSize = dataBytes
+        header.append(Data(bytes: &dataSize, count: 4))
+        try? handle.seek(toOffset: 0)
+        try? handle.write(contentsOf: header)
+        try? handle.close()
+        recordHandle = nil
+        recordURL = nil
+        recordDataBytes = 0
+        onRecordingSaved?(url)
+    }
+
     private func consume(_ data: Data) {
-        guard running, format != nil else { return }
+        guard running else { return }
         remainder.append(data)
 
         let bytesPerFrame = 4 // stereo Int16
@@ -227,16 +286,30 @@ final class AudioForwarder {
             remainder.removeAll(keepingCapacity: true)
         }
 
+        if let handle = recordHandle {
+            let pcm = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+            do {
+                try handle.write(contentsOf: pcm)
+                recordDataBytes &+= UInt32(pcm.count)
+            } catch {
+                AppLog.write("audio record write failed: \(error.localizedDescription)")
+            }
+        }
+
         var floats = [Float](repeating: 0, count: frames * 2)
         var sum: Double = 0
         for index in 0..<frames {
             let left = Float(samples[index * 2]) / 32_768
             let right = Float(samples[index * 2 + 1]) / 32_768
-            floats[index * 2] = left
-            floats[index * 2 + 1] = right
-            sum += Double(left * left + right * right)
+            let boostedLeft = max(-1, min(1, left * gain))
+            let boostedRight = max(-1, min(1, right * gain))
+            floats[index * 2] = boostedLeft
+            floats[index * 2 + 1] = boostedRight
+            sum += Double(boostedLeft * boostedLeft + boostedRight * boostedRight)
         }
-        ring.append(floats)
+        if monitorOutput {
+            ring.append(floats)
+        }
 
         let rms = sqrt(sum / Double(frames * 2))
         if !reportedFirstAudio, rms > 0.001 {
@@ -266,6 +339,7 @@ final class AudioForwarder {
 
     private func teardown() {
         running = false
+        finishRecordingFile()
         if socketFD >= 0 {
             shutdown(socketFD, SHUT_RDWR)
             close(socketFD)

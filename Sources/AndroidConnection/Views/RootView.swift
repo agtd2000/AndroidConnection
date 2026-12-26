@@ -4,11 +4,12 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var devices: DeviceStore
     @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var runtime = ThemeRuntime.shared
 
     var body: some View {
         NavigationSplitView(columnVisibility: $model.sidebarVisibility) {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 218, ideal: 238, max: 290)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 250, max: 300)
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -20,10 +21,10 @@ struct RootView: View {
                 .environmentObject(model.devices)
         }
         .frame(
-            minWidth: model.mirrorMini ? 320 : 1020,
-            minHeight: model.mirrorMini ? 220 : 680
+            minWidth: (model.mirrorMini ? 320 : 1020) / max(0.3, runtime.uiScale),
+            minHeight: (model.mirrorMini ? 220 : 680) / max(0.3, runtime.uiScale)
         )
-        .id("\(settings.appTheme.rawValue)-\(settings.appearanceMode.rawValue)")
+        .id("\(settings.appTheme.rawValue)-\(settings.appearanceMode.rawValue)-\(settings.uiScale.rawValue)-\(settings.textSize.rawValue)-\(settings.fontChoice.rawValue)-\(settings.customFontName)")
         .preferredColorScheme(settings.appearanceMode.colorScheme)
         .environmentObject(model.devices)
         .environmentObject(settings)
@@ -89,6 +90,12 @@ struct RootView: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            case .phoneHub:
+                if let phoneHub = model.phoneHub {
+                    PhoneHubView(store: phoneHub)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             case .clipboard:
                 if let clipboard = model.clipboard {
                     ClipboardView(store: clipboard)
@@ -149,16 +156,18 @@ struct SidebarView: View {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(Theme.font(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
             }
             .frame(width: 34, height: 34)
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("AndroidConnection")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 14, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text("Mac × Android")
-                    .font(.system(size: 10))
+                    .font(Theme.font(size: 10))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -193,20 +202,20 @@ struct SidebarView: View {
                         DeviceAvatar(name: device.displayName, size: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.displayName)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(Theme.font(size: 12.5, weight: .semibold))
                                 .lineLimit(1)
                             HStack(spacing: 5) {
                                 Circle()
                                     .fill(device.isReady ? Theme.accent : Theme.warning)
                                     .frame(width: 6, height: 6)
                                 Text("\(device.secondaryName) · \(device.connection.label)")
-                                    .font(.system(size: 10.5))
+                                    .font(Theme.font(size: 10.5))
                                     .foregroundStyle(.secondary)
                             }
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(Theme.font(size: 9, weight: .semibold))
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.horizontal, 12)
@@ -223,15 +232,15 @@ struct SidebarView: View {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(Color.primary.opacity(0.07))
                             Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(Theme.font(size: 13, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
                         .frame(width: 34, height: 34)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("未连接设备")
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(Theme.font(size: 12.5, weight: .semibold))
                             Text("USB 或无线 ADB")
-                                .font(.system(size: 10.5))
+                                .font(Theme.font(size: 10.5))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
@@ -266,15 +275,16 @@ struct SidebarRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: section.icon)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.font(size: 13, weight: .medium))
                     .frame(width: 18)
                     .foregroundStyle(isSelected ? Theme.accent : .secondary)
                 Text(section.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .font(Theme.font(size: 13, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
                 if let badge {
                     Text(badge)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Theme.font(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -306,7 +316,7 @@ struct NoDeviceView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("设备")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(Theme.font(size: 20, weight: .bold))
                 Spacer()
                 Button("刷新") {
                     Task { await devices.refresh() }
@@ -345,13 +355,13 @@ struct NoDeviceView: View {
                 Circle()
                     .fill(Theme.accent.opacity(0.14))
                 Image(systemName: "lock.open.display")
-                    .font(.system(size: 30, weight: .medium))
+                    .font(Theme.font(size: 30, weight: .medium))
                     .foregroundStyle(Theme.accent)
             }
             .frame(width: 72, height: 72)
 
             Text("检测到 \(readyDevices.count) 个已连接的设备")
-                .font(.system(size: 18, weight: .semibold))
+                .font(Theme.font(size: 18, weight: .semibold))
             Text("请解锁手机屏幕，应用会在解锁后自动连接；无需重新插拔数据线或重启 ADB。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -362,7 +372,7 @@ struct NoDeviceView: View {
                 ForEach(readyDevices) { device in
                     HStack(spacing: 10) {
                         Image(systemName: device.connection.icon)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(Theme.font(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.accent)
                             .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
@@ -407,7 +417,7 @@ struct NoDeviceView: View {
     private func hint(icon: String, text: String) -> some View {
         HStack(spacing: 7) {
             Image(systemName: icon)
-                .font(.system(size: 13))
+                .font(Theme.font(size: 13))
                 .foregroundStyle(Theme.accent)
             Text(text)
                 .font(.caption)
@@ -423,7 +433,7 @@ struct DeviceAttentionView: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: device.state == "unauthorized" ? "lock.shield" : "exclamationmark.triangle")
-                .font(.system(size: 44, weight: .light))
+                .font(Theme.font(size: 44, weight: .light))
                 .foregroundStyle(device.state == "unauthorized" ? Theme.warning : Theme.danger)
             Text(device.state == "unauthorized" ? "等待手机授权" : "设备当前不可用")
                 .font(.title3.weight(.semibold))

@@ -207,7 +207,7 @@ final class MirrorSession: ObservableObject {
         }
         let maxSize = settings.quality == .native ? nil : Int(max(target.width, target.height))
         do {
-            try await video.start(maxSize: maxSize, bitrate: bitrate)
+            try await video.start(maxSize: maxSize, bitrate: bitrate, maxFps: settings.mirrorFrameRate)
         } catch {
             video.stop()
             throw error
@@ -366,6 +366,12 @@ final class MirrorSession: ObservableObject {
         }
     }
 
+    func restartAudio() {
+        guard settings.audioForwarding else { return }
+        stopAudio()
+        startAudio()
+    }
+
     private func startAudio() {
         guard !intentionallyStopped, audioForwarder == nil else { return }
         let forwarder = AudioForwarder(serial: serial)
@@ -389,7 +395,9 @@ final class MirrorSession: ObservableObject {
             self?.audioLevel = level
         }
         audioForwarder = forwarder
-        Task { await forwarder.start() }
+        let source = settings.phoneMicrophoneEnabled ? "mic" : "output"
+        let gain = settings.phoneMicrophoneEnabled ? Float(settings.micGainPercent / 100.0) : 1.0
+        Task { await forwarder.start(source: source, gain: gain) }
     }
 
     private func scheduleAudioRestart() {

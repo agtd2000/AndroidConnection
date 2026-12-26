@@ -1,11 +1,26 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var chromeSettings: SettingsStore?
+    private var statusItem: NSStatusItem?
+    private var chromeObserver: NSObjectProtocol?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         ProcessInfo.processInfo.disableSuddenTermination()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        let settings = SettingsStore()
+        chromeSettings = settings
+        updateStatusItem()
+        chromeObserver = NotificationCenter.default.addObserver(
+            forName: .appChromeSettingsChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateStatusItem()
+        }
         AppLog.write("launched, pid=\(ProcessInfo.processInfo.processIdentifier)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
@@ -288,12 +303,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func showMainWindow() {
+        if let window = NSApp.windows.first(where: { $0.canBecomeMain }) ?? NSApp.windows.first {
+            window.makeKeyAndOrderFront(nil)
+        }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+
+    private func updateStatusItem() {
+        let show = chromeSettings?.showMenuBarIcon ?? true
+        if show {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+                if let button = item.button {
+                    let image = NSImage(systemSymbolName: "iphone.gen3", accessibilityDescription: "AndroidConnection")
+                        ?? NSImage(systemSymbolName: "iphone", accessibilityDescription: "AndroidConnection")
+                    image?.isTemplate = true
+                    button.image = image
+                    button.toolTip = "AndroidConnection"
+                }
+                let menu = NSMenu()
+                let showItem = NSMenuItem(title: "显示 AndroidConnection", action: #selector(showMainWindow), keyEquivalent: "")
+                showItem.target = self
+                menu.addItem(showItem)
+                menu.addItem(.separator())
+                let quitItem = NSMenuItem(title: "退出 AndroidConnection", action: #selector(quitApp), keyEquivalent: "q")
+                quitItem.target = self
+                menu.addItem(quitItem)
+                item.menu = menu
+                statusItem = item
+            }
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showMainWindow() }
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if let observer = chromeObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
         AppLog.write("applicationWillTerminate")
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        (chromeSettings?.closeWindowBehavior ?? .keepInMenuBar) == .quit
     }
 }
 
@@ -309,10 +377,12 @@ struct AndroidConnectionApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(model)
-                .environmentObject(model.devices)
-                .environmentObject(model.settings)
+            AppScaleContainer {
+                RootView()
+                    .environmentObject(model)
+                    .environmentObject(model.devices)
+                    .environmentObject(model.settings)
+            }
         }
         .defaultSize(width: 1180, height: AndroidConnectionApp.defaultWindowHeight)
         .windowToolbarStyle(.unifiedCompact)

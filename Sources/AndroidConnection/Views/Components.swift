@@ -9,6 +9,18 @@ enum Theme {
     static var warning = Color(red: 0.95, green: 0.62, blue: 0.24)
     static var danger = Color(red: 0.91, green: 0.36, blue: 0.36)
     static let cardRadius: CGFloat = 16
+
+    static func font(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        let runtime = ThemeRuntime.shared
+        let scaled = max(7, size * runtime.textScale)
+        if runtime.fontChoice == .custom, let name = runtime.customFontName, !name.isEmpty {
+            return .custom(name, size: scaled).weight(weight)
+        }
+        if runtime.fontChoice == .system {
+            return .system(size: scaled, weight: weight)
+        }
+        return .system(size: scaled, weight: weight, design: design)
+    }
 }
 
 struct AmbientBackground: View {
@@ -17,15 +29,16 @@ struct AmbientBackground: View {
             Color(nsColor: .windowBackgroundColor)
             GeometryReader { proxy in
                 let span = max(proxy.size.width, proxy.size.height)
+                let strength = ThemeRuntime.shared.theme == .amoled ? 0.0 : 1.0
                 ZStack {
                     RadialGradient(
-                        colors: [ThemeRuntime.shared.palette.ambientA.opacity(0.17), .clear],
+                        colors: [ThemeRuntime.shared.palette.ambientA.opacity(0.17 * strength), .clear],
                         center: .topLeading,
                         startRadius: 20,
                         endRadius: span * 0.78
                     )
                     RadialGradient(
-                        colors: [ThemeRuntime.shared.palette.ambientB.opacity(0.13), .clear],
+                        colors: [ThemeRuntime.shared.palette.ambientB.opacity(0.13 * strength), .clear],
                         center: .bottomTrailing,
                         startRadius: 20,
                         endRadius: span * 0.82
@@ -107,11 +120,11 @@ struct StatusPill: View {
     var body: some View {
         HStack(spacing: 5) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+                Image(systemName: icon).font(Theme.font(size: 10, weight: .semibold))
             } else {
                 Circle().fill(color).frame(width: 6, height: 6)
             }
-            Text(text).font(.system(size: 11, weight: .semibold))
+            Text(text).font(Theme.font(size: 11, weight: .semibold))
         }
         .foregroundStyle(color)
         .padding(.horizontal, 9)
@@ -134,7 +147,7 @@ struct EmptyStateView: View {
                     .fill(Theme.accent.opacity(0.10))
                     .frame(width: 92, height: 92)
                 Image(systemName: icon)
-                    .font(.system(size: 38, weight: .light))
+                    .font(Theme.font(size: 38, weight: .light))
                     .foregroundStyle(Theme.accent)
             }
             VStack(spacing: 6) {
@@ -158,7 +171,7 @@ struct EmptyStateView: View {
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .semibold))
+            .font(Theme.font(size: 13, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
@@ -180,7 +193,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .font(Theme.font(size: 13, weight: .medium))
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -200,7 +213,7 @@ struct InfoRow: View {
         HStack(spacing: 8) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 12))
+                    .font(Theme.font(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
             }
@@ -237,11 +250,11 @@ struct BatteryRing: View {
             VStack(spacing: 0) {
                 if charging {
                     Image(systemName: "bolt.fill")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(Theme.font(size: 9, weight: .bold))
                         .foregroundStyle(tint)
                 }
                 Text("\(level)%")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
             }
         }
@@ -286,7 +299,7 @@ struct IconBubble: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(tint.opacity(0.13))
             Image(systemName: icon)
-                .font(.system(size: size * 0.42, weight: .medium))
+                .font(Theme.font(size: size * 0.42, weight: .medium))
                 .foregroundStyle(tint)
         }
         .frame(width: size, height: size)
@@ -328,7 +341,7 @@ struct ToolbarIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(Theme.font(size: 13, weight: .medium))
                 .frame(width: 30, height: 28)
                 .contentShape(Rectangle())
         }
@@ -352,7 +365,7 @@ struct DeviceAvatar: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
             Image(systemName: "iphone")
-                .font(.system(size: size * 0.45, weight: .medium))
+                .font(Theme.font(size: size * 0.45, weight: .medium))
                 .foregroundStyle(.white)
         }
         .frame(width: size, height: size)

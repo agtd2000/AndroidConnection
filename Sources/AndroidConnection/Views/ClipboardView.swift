@@ -40,7 +40,7 @@ struct ClipboardView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("剪贴板与链接")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                 Text("在 Mac 与 \(model.device?.displayName ?? "手机") 之间接力文本、图片与文件")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -69,7 +69,7 @@ struct ClipboardView: View {
             }
 
             TextEditor(text: $store.outgoingText)
-                .font(.system(size: 12.5))
+                .font(Theme.font(size: 12.5))
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 150)
@@ -106,7 +106,7 @@ struct ClipboardView: View {
                             store.outgoingText = item
                         } label: {
                             Text(item)
-                                .font(.system(size: 11))
+                                .font(Theme.font(size: 11))
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 8)
@@ -139,7 +139,7 @@ struct ClipboardView: View {
 
             ScrollView {
                 Text(store.incomingText.isEmpty ? "尚未读取。控制通道会自动同步手机复制的内容；也可点击“读取”。" : store.incomingText)
-                    .font(.system(size: 12.5))
+                    .font(Theme.font(size: 12.5))
                     .foregroundStyle(store.incomingText.isEmpty ? .secondary : .primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
@@ -232,7 +232,7 @@ struct ClipboardView: View {
     private var dropZone: some View {
         HStack(spacing: 10) {
             Image(systemName: store.isTransferring ? "arrow.up.circle" : "arrow.down.doc")
-                .font(.system(size: 18, weight: .medium))
+                .font(Theme.font(size: 18, weight: .medium))
                 .foregroundStyle(ui.dropTargeted ? Theme.accent : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(store.isTransferring ? (store.transferStatus ?? "正在发送…") : "拖入文件或图片，松手即发送")
@@ -263,7 +263,7 @@ struct ClipboardView: View {
             attachmentThumbnail(url)
             VStack(alignment: .leading, spacing: 1) {
                 Text(url.lastPathComponent)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(Theme.font(size: 11.5, weight: .medium))
                     .lineLimit(1)
                 if let size = fileSize(url) {
                     Text(size)
@@ -377,10 +377,10 @@ struct ClipboardView: View {
                 ForEach(store.detectedLinks, id: \.self) { link in
                     HStack(spacing: 9) {
                         Image(systemName: "link")
-                            .font(.system(size: 11))
+                            .font(Theme.font(size: 11))
                             .foregroundStyle(Theme.accent)
                         Text(link)
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .font(Theme.font(size: 11.5, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()

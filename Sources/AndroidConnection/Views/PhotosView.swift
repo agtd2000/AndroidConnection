@@ -26,7 +26,7 @@ struct PhotosView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("照片")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                     Text("\(model.device?.displayName ?? "设备") · \(store.photos.count) 张照片 · 点击预览，可下载或增量备份到「照片备份」")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -58,11 +58,11 @@ struct PhotosView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11))
+                        .font(Theme.font(size: 11))
                         .foregroundStyle(.secondary)
                     TextField("搜索文件名、相册或日期", text: $store.query)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
+                        .font(Theme.font(size: 12.5))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -157,7 +157,7 @@ private struct PhotoCard: View {
                             endPoint: .bottomTrailing
                         )
                         Image(systemName: "photo")
-                            .font(.system(size: 28, weight: .light))
+                            .font(Theme.font(size: 28, weight: .light))
                             .foregroundStyle(.secondary.opacity(0.65))
                     }
                 }
@@ -183,7 +183,7 @@ private struct PhotoCard: View {
                         HStack(spacing: 8) {
                             if !photo.dimensionsText.isEmpty {
                                 Text(photo.dimensionsText)
-                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .font(Theme.font(size: 10, weight: .semibold, design: .rounded))
                                     .foregroundStyle(.white.opacity(0.9))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
@@ -199,7 +199,7 @@ private struct PhotoCard: View {
                                         .frame(width: 24, height: 24)
                                 } else {
                                     Image(systemName: "arrow.down.circle.fill")
-                                        .font(.system(size: 20, weight: .semibold))
+                                        .font(Theme.font(size: 20, weight: .semibold))
                                         .foregroundStyle(.white)
                                         .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
                                         .frame(width: 24, height: 24)
@@ -219,7 +219,7 @@ private struct PhotoCard: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(photo.name)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.font(size: 12, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 HStack(spacing: 5) {

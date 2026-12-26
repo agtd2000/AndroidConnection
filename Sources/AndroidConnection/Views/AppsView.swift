@@ -28,7 +28,7 @@ struct AppsView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("应用")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                     Text("\(model.device?.displayName ?? "设备") · \(store.filteredApps.count) 个应用")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -52,11 +52,11 @@ struct AppsView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11))
+                        .font(Theme.font(size: 11))
                         .foregroundStyle(.secondary)
                     TextField("搜索应用或包名", text: $store.query)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
+                        .font(Theme.font(size: 12.5))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -230,17 +230,17 @@ struct AppCard: View {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(tint.opacity(0.16))
                     Text(app.initials)
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .font(Theme.font(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(tint)
                 }
                 .frame(width: 38, height: 38)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(app.displayName)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(Theme.font(size: 13, weight: .semibold))
                         .lineLimit(1)
                     Text(app.package)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(Theme.font(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -252,7 +252,7 @@ struct AppCard: View {
                     ProgressView().controlSize(.small)
                 } else if app.isSystem {
                     Text("系统")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(Theme.font(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
@@ -263,7 +263,7 @@ struct AppCard: View {
             HStack(spacing: 7) {
                 Button(action: onLaunch) {
                     Label("启动", systemImage: "play.fill")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(Theme.font(size: 11, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -274,7 +274,7 @@ struct AppCard: View {
 
                 Button(action: onStop) {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(Theme.font(size: 10, weight: .semibold))
                         .frame(width: 26, height: 24)
                 }
                 .buttonStyle(SecondaryButtonStyle())

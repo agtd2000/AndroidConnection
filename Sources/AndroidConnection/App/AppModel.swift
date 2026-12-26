@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var photos: PhotosStore?
     @Published private(set) var apps: AppsStore?
     @Published private(set) var camera: CameraStore?
+    @Published private(set) var phoneHub: PhoneHubStore?
+    @Published private(set) var phoneStorage: PhoneStorageStore?
     @Published private(set) var clipboard: ClipboardStore?
     @Published private(set) var mirror: MirrorSession?
     private(set) var control: ScrcpyControl?
@@ -76,12 +78,19 @@ final class AppModel: ObservableObject {
             previewPhotos.loadPreview()
             self.photos = previewPhotos
             let previewCamera = CameraStore(serial: "preview", settings: settings)
-            previewCamera.loadPreview()
             self.camera = previewCamera
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                previewCamera.loadPreview()
+            }
+            let previewPhone = PhoneHubStore(serial: "preview", settings: settings)
+            previewPhone.loadPreview()
+            self.phoneHub = previewPhone
             if arguments.contains("--feature-preview=photos") {
                 section = .photos
             } else if arguments.contains("--feature-preview=camera") {
                 section = .camera
+            } else if arguments.contains("--feature-preview=phone") {
+                section = .phoneHub
             } else if arguments.contains("--feature-preview=settings") {
                 section = .settings
             } else {
@@ -112,6 +121,9 @@ final class AppModel: ObservableObject {
             photos = nil
             apps = nil
             camera = nil
+            phoneHub = nil
+            phoneStorage?.stop()
+            phoneStorage = nil
             clipboard = nil
             mirror = nil
             return
@@ -128,6 +140,9 @@ final class AppModel: ObservableObject {
         self.apps = appsStore
         let cameraStore = CameraStore(serial: serial, settings: settings)
         self.camera = cameraStore
+        self.phoneHub = PhoneHubStore(serial: serial, settings: settings)
+        phoneStorage?.stop()
+        self.phoneStorage = PhoneStorageStore(serial: serial)
         self.clipboard = ClipboardStore(serial: serial, settings: settings, control: control)
         let mirror = MirrorSession(serial: serial, settings: settings, control: control)
         mirror.onStopped = { [weak self] in

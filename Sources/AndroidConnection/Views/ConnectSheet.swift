@@ -68,7 +68,7 @@ struct ConnectSheet: View {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "cable.connector")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(Theme.font(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
             }
             .frame(width: 40, height: 40)
@@ -85,7 +85,7 @@ struct ConnectSheet: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(Theme.font(size: 11, weight: .bold))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.primary.opacity(0.06)))
             }
@@ -109,14 +109,14 @@ struct ConnectSheet: View {
             if let device = devices.selectedDevice {
                 HStack(spacing: 10) {
                     Image(systemName: device.connection.icon)
-                        .font(.system(size: 13))
+                        .font(Theme.font(size: 13))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 18)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(device.displayName)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(Theme.font(size: 12.5, weight: .semibold))
                         Text("\(device.secondaryName) · \(device.connection.label)")
-                            .font(.system(size: 10.5))
+                            .font(Theme.font(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -131,7 +131,7 @@ struct ConnectSheet: View {
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.open")
-                        .font(.system(size: 12))
+                        .font(Theme.font(size: 12))
                         .foregroundStyle(.secondary)
                     Text("尚未连接设备。解锁手机后，在下方选择设备并点击“连接”。")
                         .font(.callout)
@@ -185,9 +185,9 @@ struct ConnectSheet: View {
                         DeviceAvatar(name: device.displayName, size: 36)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(device.displayName)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(Theme.font(size: 12.5, weight: .semibold))
                             Text(device.secondaryName)
-                                .font(.system(size: 10.5))
+                                .font(Theme.font(size: 10.5))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -247,7 +247,7 @@ struct ConnectSheet: View {
     private func step(_ index: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text(index)
-                .font(.system(size: 10, weight: .bold))
+                .font(Theme.font(size: 10, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 16, height: 16)
                 .background(Circle().fill(Theme.accent))
@@ -265,7 +265,7 @@ struct ConnectSheet: View {
                !devices.devices.contains(where: { $0.connection == .wifi && $0.isReady }) {
                 HStack(spacing: 10) {
                     Image(systemName: "wifi")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(Theme.font(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("通过 USB 开启无线调试")
@@ -342,14 +342,14 @@ struct ConnectSheet: View {
                     ForEach(devices.discoveredServices) { service in
                         HStack(spacing: 8) {
                             Image(systemName: "wifi")
-                                .font(.system(size: 11))
+                                .font(Theme.font(size: 11))
                                 .foregroundStyle(Theme.accent)
                             Text(service.name)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .font(Theme.font(size: 11.5, design: .monospaced))
                                 .lineLimit(1)
                             Spacer()
                             Text(service.address)
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(Theme.font(size: 11, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             Button("连接") {
                                 vm.host = service.address.components(separatedBy: ":").first ?? vm.host
@@ -407,10 +407,10 @@ struct ConnectSheet: View {
                     ForEach(devices.savedDevices) { saved in
                         HStack(spacing: 8) {
                             Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 11))
+                                .font(Theme.font(size: 11))
                                 .foregroundStyle(.secondary)
                             Text(saved.address)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .font(Theme.font(size: 11.5, design: .monospaced))
                             Spacer()
                             if devices.selectedSerial == saved.address {
                                 StatusPill(text: "当前", color: Theme.accent)

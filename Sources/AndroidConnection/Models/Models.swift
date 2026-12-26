@@ -8,6 +8,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case apps
     case mirror
     case camera
+    case phoneHub
     case clipboard
     case settings
 
@@ -22,6 +23,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .apps: return "应用"
         case .mirror: return "投屏"
         case .camera: return "相机"
+        case .phoneHub: return "手机助手"
         case .clipboard: return "剪贴板"
         case .settings: return "设置"
         }
@@ -36,6 +38,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
         case .apps: return "square.grid.2x2"
         case .mirror: return "rectangle.on.rectangle"
         case .camera: return "camera.fill"
+        case .phoneHub: return "phone.bubble.left.fill"
         case .clipboard: return "doc.on.clipboard"
         case .settings: return "gearshape"
         }
@@ -554,6 +557,7 @@ enum MirrorQuality: String, CaseIterable, Identifiable {
     case smooth
     case balanced
     case sharp
+    case auto
     case native
 
     var id: String { rawValue }
@@ -562,7 +566,8 @@ enum MirrorQuality: String, CaseIterable, Identifiable {
         switch self {
         case .smooth: return "流畅（720p）"
         case .balanced: return "均衡（1080p）"
-        case .sharp: return "高清（1440p）"
+        case .sharp: return "清晰（1440p）"
+        case .auto: return "自适应"
         case .native: return "原始分辨率"
         }
     }
@@ -572,6 +577,7 @@ enum MirrorQuality: String, CaseIterable, Identifiable {
         case .smooth: return 720
         case .balanced: return 1080
         case .sharp: return 1440
+        case .auto: return 1080
         case .native: return .greatestFiniteMagnitude
         }
     }

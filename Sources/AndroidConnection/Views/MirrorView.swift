@@ -47,11 +47,20 @@ struct MirrorView: View {
         .onChange(of: model.settings.quality) { _ in
             if session.isRunning && !session.isTransitioning { Task { await session.restartVideoOnly() } }
         }
+        .onChange(of: model.settings.mirrorFrameRate) { _ in
+            if session.isRunning && !session.isTransitioning { Task { await session.restartVideoOnly() } }
+        }
         .onChange(of: model.settings.bitrateMbps) { _ in
             if session.isRunning && !session.isTransitioning { Task { await session.restartVideoOnly() } }
         }
         .onChange(of: model.settings.audioForwarding) { enabled in
             if session.isRunning { session.setAudioEnabled(enabled) }
+        }
+        .onChange(of: model.settings.phoneMicrophoneEnabled) { _ in
+            if session.isRunning { session.restartAudio() }
+        }
+        .onChange(of: model.settings.micGainPercent) { _ in
+            if session.isRunning, model.settings.audioForwarding, model.settings.phoneMicrophoneEnabled { session.restartAudio() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleMirrorMini)) { _ in
             guard model.section == .mirror, session.isRunning else { return }
@@ -89,6 +98,21 @@ struct MirrorView: View {
             // A Finder file copy has no text representation the input field
             // can use; intercept ⌘V and route files/images to Download instead.
             ui.pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                if event.window != nil,
+                   NSApp.keyWindow === event.window,
+                   ui.showComposer,
+                   let responder = event.window?.firstResponder,
+                   responder is NSTextView,
+                   event.keyCode == 36 || event.keyCode == 76 {
+                    let modifiers = event.modifierFlags.intersection([.shift, .option, .command, .control])
+                    if modifiers.isEmpty, model.settings.enterToSend {
+                        sendComposer()
+                        return nil
+                    }
+                    // Shift+Enter falls through to the text view and inserts
+                    // a newline; modified Enter keeps its normal behavior.
+                    return event
+                }
                 guard event.window != nil,
                       event.modifierFlags.contains(.command),
                       event.charactersIgnoringModifiers?.lowercased() == "v" else {
@@ -133,7 +157,7 @@ struct MirrorView: View {
                     ZStack {
                         Circle().fill(.white.opacity(0.08)).frame(width: 92, height: 92)
                         Image(systemName: "rectangle.on.rectangle")
-                            .font(.system(size: 38, weight: .light))
+                            .font(Theme.font(size: 38, weight: .light))
                             .foregroundStyle(.white.opacity(0.85))
                     }
                     Text("手机屏幕将在这里显示")
@@ -319,7 +343,7 @@ struct MirrorView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
+                .font(Theme.font(size: 13, weight: .semibold))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(tint)
                 .frame(width: width, height: 26)
@@ -434,7 +458,7 @@ struct MirrorView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("投屏")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                 HStack(spacing: 7) {
                     Circle()
                         .fill(session.isRunning ? Theme.accent : Color.secondary.opacity(0.5))
@@ -483,7 +507,7 @@ struct MirrorView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "character.cursor.ibeam")
-                    .font(.system(size: 11))
+                    .font(Theme.font(size: 11))
                     .foregroundStyle(.secondary)
                 TextField("输入中文 / emoji，回车粘贴到手机当前输入框", text: $ui.textInput)
                     .textFieldStyle(.roundedBorder)
@@ -500,7 +524,7 @@ struct MirrorView: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: ui.inputDropActive ? "arrow.down.doc.fill" : "paperclip")
-                        .font(.system(size: 9))
+                        .font(Theme.font(size: 9))
                 }
                 Text(ui.inputNotice ?? "可把文件拖到这里，或按 ⌘V 粘贴 Mac 剪贴板中的文件 / 图片，发送到手机 Download")
                     .font(.caption2)
@@ -679,7 +703,7 @@ struct MirrorView: View {
                     ui.showComposer = false
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(Theme.font(size: 11, weight: .semibold))
                         .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
@@ -687,7 +711,7 @@ struct MirrorView: View {
             }
 
             TextEditor(text: $ui.composerText)
-                .font(.system(size: 13))
+                .font(Theme.font(size: 13))
                 .scrollContentBackground(.hidden)
                 .padding(7)
                 .frame(minHeight: 70, maxHeight: 120)
@@ -702,7 +726,7 @@ struct MirrorView: View {
                 .overlay(alignment: .topLeading) {
                     if ui.composerText.isEmpty {
                         Text("输入文字或表情…")
-                            .font(.system(size: 13))
+                            .font(Theme.font(size: 13))
                             .foregroundStyle(.tertiary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 14)
@@ -735,7 +759,7 @@ struct MirrorView: View {
                             ui.composerText.append(emoji)
                         } label: {
                             Text(emoji)
-                                .font(.system(size: 18))
+                                .font(Theme.font(size: 18))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 4)
                         }
@@ -755,7 +779,7 @@ struct MirrorView: View {
                         ForEach(ui.composerAttachments, id: \.self) { url in
                             HStack(spacing: 4) {
                                 Image(systemName: "doc.fill")
-                                    .font(.system(size: 9))
+                                    .font(Theme.font(size: 9))
                                 Text(url.lastPathComponent)
                                     .font(.caption2)
                                     .lineLimit(1)
@@ -763,7 +787,7 @@ struct MirrorView: View {
                                     removeComposerAttachment(url)
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 10))
+                                        .font(Theme.font(size: 10))
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.secondary)
@@ -995,7 +1019,7 @@ struct MirrorView: View {
             model.settings.audioForwarding.toggle()
         } label: {
             Image(systemName: "waveform")
-                .font(.system(size: 12, weight: .semibold))
+                .font(Theme.font(size: 12, weight: .semibold))
                 .foregroundStyle(session.audioEnabled ? Theme.accent : Color.secondary)
                 .frame(width: 30, height: 26)
                 .contentShape(Rectangle())
@@ -1017,7 +1041,7 @@ struct MirrorView: View {
             }
         } label: {
             Image(systemName: session.isRunning ? "stop.fill" : "play.fill")
-                .font(.system(size: 12, weight: .semibold))
+                .font(Theme.font(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white)
                 .frame(width: 30, height: 26)
                 .contentShape(Rectangle())
@@ -1086,7 +1110,7 @@ struct MirrorView: View {
     private func controlButton(_ icon: String, _ help: String, width: CGFloat = 30, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
+                .font(Theme.font(size: 12, weight: .medium))
                 .frame(width: width, height: 26)
                 .contentShape(Rectangle())
         }
@@ -1110,7 +1134,7 @@ struct OrientationGlyph: View {
                 .strokeBorder(tint, lineWidth: 1.5)
                 .frame(width: landscape ? 18 : 11, height: landscape ? 11 : 18)
             Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 6.5, weight: .bold))
+                .font(Theme.font(size: 6.5, weight: .bold))
                 .foregroundStyle(tint)
                 .offset(x: landscape ? 10 : 0, y: landscape ? 0 : 10)
         }

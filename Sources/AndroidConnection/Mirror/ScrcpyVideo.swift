@@ -61,8 +61,10 @@ final class ScrcpyVideo {
     func start(
         maxSize: Int?,
         bitrate: Int,
+        maxFps: Int? = nil,
         cameraFacing: String? = nil,
         cameraId: String? = nil,
+        cameraAspectRatio: String? = nil,
         cameraFps: Int? = nil,
         cameraTorch: Bool = false,
         control: Bool = true
@@ -98,12 +100,18 @@ final class ScrcpyVideo {
         if let maxSize {
             options.append("max_size=\(maxSize)")
         }
+        if let maxFps, maxFps > 0 {
+            options.append("max_fps=\(maxFps)")
+        }
         if let cameraFacing {
             options.append("video_source=camera")
             if let cameraId, !cameraId.isEmpty {
                 options.append("camera_id=\(cameraId)")
             }
             options.append("camera_facing=\(cameraFacing)")
+            if let cameraAspectRatio, !cameraAspectRatio.isEmpty {
+                options.append("camera_ar=\(cameraAspectRatio)")
+            }
             if let cameraFps {
                 options.append("camera_fps=\(cameraFps)")
             }

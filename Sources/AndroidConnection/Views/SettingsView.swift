@@ -3,7 +3,7 @@ import AppKit
 
 enum AppInfo {
     static let name = "AndroidConnection"
-    static let version = "1.2.36"
+    static let version = "1.2.37"
     static let build = "1"
     static let scrcpyServerVersion = "5.0.1"
 }
@@ -88,7 +88,7 @@ struct KeyboardMappingEditor: View {
             ForEach(MirrorKeyAction.allCases) { action in
                 HStack(spacing: 10) {
                     Image(systemName: action.icon)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(size: 12, weight: .medium))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 18)
                     VStack(alignment: .leading, spacing: 1) {
@@ -100,7 +100,7 @@ struct KeyboardMappingEditor: View {
                     }
                     Spacer()
                     Text(settings.keyboardMapping.chord(for: action)?.display ?? "未设置")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .font(Theme.font(size: 11.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
                     Button(ui.recording == action ? "请按键…" : "录制") {
                         ui.startRecording(action) { chord in
@@ -161,7 +161,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .appearance: return "主题配色、浅色 / 深色与界面预览"
-        case .mirror: return "画质、码率、声音转发与熄屏策略"
+        case .mirror: return "画质、帧率、码率、手机麦克风与熄屏策略"
         case .input: return "投屏键盘映射、鼠标按键与滚轮"
         case .files: return "下载目录、隐藏文件与剪贴板同步"
         case .connection: return "ADB 端口、无线设备与运行时诊断"
@@ -242,13 +242,13 @@ struct SettingsContent: View {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
                     Image(systemName: "gearshape.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(Theme.font(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                 }
                 .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("设置")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(size: 14, weight: .bold))
                     Text("个性化与连接")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -326,7 +326,7 @@ struct SettingsContent: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("设置")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(Theme.font(size: 24, weight: .bold, design: .rounded))
                 Text(nav.category.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -372,6 +372,74 @@ struct SettingsContent: View {
             }
             .card()
 
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "界面缩放与文字", subtitle: "整体界面比例、字号与字体")
+                Picker("界面缩放", selection: $settings.uiScale) {
+                    ForEach(UIScale.allCases) { scale in
+                        Text(scale.title).tag(scale)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Picker("文字大小", selection: $settings.textSize) {
+                    ForEach(TextSizeOption.allCases) { size in
+                        Text(size.title).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Picker("字体", selection: $settings.fontChoice) {
+                    ForEach(FontChoice.allCases) { choice in
+                        Text(choice.title).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if settings.fontChoice == .custom {
+                    Menu {
+                        ForEach(ThemeRuntime.cjkFontFamilies(), id: \.self) { family in
+                            Button {
+                                settings.customFontName = family
+                            } label: {
+                                if family == settings.customFontName {
+                                    Label(family, systemImage: "checkmark")
+                                } else {
+                                    Text(family)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "textformat")
+                            Text("字体：\(settings.customFontName)")
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(Theme.font(size: 9))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.055)))
+                    }
+                    .menuStyle(.borderlessButton)
+                }
+                Text("界面缩放支持 60% / 80% / 100% / 110% / 125% / 150%；文字大小独立于界面缩放；字体列表会过滤不支持中文的系统字体族。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .card()
+
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "启动与窗口", subtitle: "登录时启动、关闭窗口行为与菜单栏图标")
+                Toggle("登录 macOS 时自动启动", isOn: $settings.launchAtLogin)
+                Picker("关闭主窗口时", selection: $settings.closeWindowBehavior) {
+                    ForEach(WindowCloseBehavior.allCases) { behavior in
+                        Text(behavior.title).tag(behavior)
+                    }
+                }
+                Toggle("在菜单栏显示图标", isOn: $settings.showMenuBarIcon)
+                Text("「保留在菜单栏」时关闭窗口不会退出应用，可从菜单栏图标或 Dock 图标重新打开主窗口；隐藏菜单栏图标后仍可从 Dock 重新打开。登录启动使用系统 SMAppService 注册当前应用。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .card()
+
             ThemeShowcaseCard(theme: settings.appTheme)
         }
     }
@@ -390,7 +458,27 @@ struct SettingsContent: View {
                     Text("\(value) Mbps").tag(value)
                 }
             }
+            Picker("帧率", selection: $settings.mirrorFrameRate) {
+                ForEach([30, 60, 90, 120], id: \.self) { value in
+                    Text("\(value) fps").tag(value)
+                }
+            }
             Toggle("转发手机播放声音到 Mac", isOn: $settings.audioForwarding)
+            Toggle("使用手机麦克风（应用内监听）", isOn: $settings.phoneMicrophoneEnabled)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("麦克风音量")
+                    Spacer()
+                    Text("\(Int(settings.micGainPercent))%")
+                        .font(Theme.font(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.accent)
+                }
+                Slider(value: $settings.micGainPercent, in: 50...300, step: 5)
+                    .disabled(!settings.phoneMicrophoneEnabled)
+            }
+            Text("开启「使用手机麦克风」后，投屏音频通道改为采集手机麦克风并实时播放到 Mac，可调节 50%～300% 增益（默认 150%）。macOS 将音频输入切换为虚拟设备需要 Apple 签名的 CoreAudio 驱动，本应用不安装系统驱动，因此提供的是应用内监听；可在「音频 MIDI 设置」中把输出环回到需要的软件。")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
             Toggle("投屏时关闭手机屏幕（关闭则保持常亮）", isOn: $settings.autoScreenOff)
             Text("开启后投屏 3 秒自动熄灭手机物理屏幕；关闭后不主动熄灭手机屏幕。打开投屏时会把手机自动锁屏临时延长到 5 分钟（300 秒），停止投屏或退出应用后恢复原值。两种状态都只影响手机屏幕，投屏画面、点击和键盘操作始终可用。优先通过 scrcpy 控制通道关闭显示电源，物理屏幕熄灭但 SurfaceFlinger 继续合成；若控制通道不可用，则回退到最低亮度。音频捕获需要 Android 13 或更高版本。画质与码率修改只重启画面，不会打断音频。")
                 .font(.caption2)
@@ -401,7 +489,17 @@ struct SettingsContent: View {
     }
 
     private var keyboardSection: some View {
-        KeyboardMappingEditor(settings: settings)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "输入框发送方式", subtitle: "投屏输入栏中的回车键行为")
+                Toggle("按 Enter 直接发送，Shift + Enter 换行", isOn: $settings.enterToSend)
+                Text("开启后，在投屏输入栏中按 Enter 立即发送文字与附件；Shift + Enter 插入换行。关闭后 Enter 与 Shift + Enter 都用于换行，需要点击发送按钮发送。")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .card()
+            KeyboardMappingEditor(settings: settings)
+        }
     }
 
     private var mouseSection: some View {
@@ -490,10 +588,10 @@ struct SettingsContent: View {
 
             HStack(spacing: 10) {
                 Image(systemName: "folder")
-                    .font(.system(size: 12))
+                    .font(Theme.font(size: 12))
                     .foregroundStyle(.secondary)
                 Text(settings.downloadFolder)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .font(Theme.font(size: 11.5, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
@@ -507,9 +605,14 @@ struct SettingsContent: View {
                 .buttonStyle(SecondaryButtonStyle())
             }
 
+            Divider()
+            folderRow(title: "照片保存位置", icon: "photo", folder: $settings.photoSaveFolder)
+            folderRow(title: "视频录像保存位置", icon: "video", folder: $settings.videoSaveFolder)
+            folderRow(title: "手机录音保存位置", icon: "waveform", folder: $settings.audioRecordingFolder)
+
             Toggle("上传时忽略并清理 .DS_Store", isOn: $settings.hideDSStore)
             Toggle("默认显示以 . 开头的隐藏文件", isOn: $settings.hideDotFiles)
-            Text("下载的文件默认保存到上述目录，并在 Finder 中自动定位。")
+            Text("下载的文件、相机照片与录像、手机录音分别保存到上述目录，并在 Finder 中自动定位。选择文件夹时可创建新目录。")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -569,13 +672,13 @@ struct SettingsContent: View {
                 ForEach(devices.savedDevices) { saved in
                     HStack(spacing: 9) {
                         Image(systemName: "wifi")
-                            .font(.system(size: 11))
+                            .font(Theme.font(size: 11))
                             .foregroundStyle(Theme.accent)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(saved.name)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(Theme.font(size: 12, weight: .medium))
                             Text("上次连接 \(Formatters.relative(saved.lastConnected))")
-                                .font(.system(size: 10.5))
+                                .font(Theme.font(size: 10.5))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -589,7 +692,7 @@ struct SettingsContent: View {
                             devices.forget(saved)
                         } label: {
                             Image(systemName: "xmark.circle")
-                                .font(.system(size: 12))
+                                .font(Theme.font(size: 12))
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
@@ -640,7 +743,7 @@ struct SettingsContent: View {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(LinearGradient(colors: [Theme.accentDeep, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(Theme.font(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
             }
             .frame(width: 48, height: 48)
@@ -672,14 +775,49 @@ struct SettingsContent: View {
         #endif
     }
 
-    private func chooseDownloadFolder() {
+    @ViewBuilder
+    private func folderRow(title: String, icon: String, folder: Binding<String>) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(Theme.font(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Theme.font(size: 12))
+                Text(folder.wrappedValue)
+                    .font(Theme.font(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer()
+            Button("选择…") {
+                if let path = chooseFolder(current: folder.wrappedValue) {
+                    folder.wrappedValue = path
+                }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            Button("打开") {
+                NSWorkspace.shared.open(settings.url(for: folder.wrappedValue))
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private func chooseFolder(current: String) -> String? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.directoryURL = URL(fileURLWithPath: settings.downloadFolder)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        settings.downloadFolder = url.path
+        panel.directoryURL = URL(fileURLWithPath: current)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return url.path
+    }
+
+    private func chooseDownloadFolder() {
+        if let path = chooseFolder(current: settings.downloadFolder) {
+            settings.downloadFolder = path
+        }
     }
 
 }
@@ -696,11 +834,11 @@ struct SettingsCategoryRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: category.icon)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(Theme.font(size: 12.5, weight: .semibold))
                     .foregroundStyle(isSelected ? Theme.accent : .secondary)
                     .frame(width: 20)
                 Text(category.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .font(Theme.font(size: 13, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
                 Spacer(minLength: 0)
             }
@@ -738,12 +876,12 @@ private struct AppearanceModeButton: View {
                     Circle()
                         .fill(isSelected ? Theme.accent.opacity(0.16) : Color.primary.opacity(0.05))
                     Image(systemName: mode.icon)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(Theme.font(size: 16, weight: .semibold))
                         .foregroundStyle(isSelected ? Theme.accent : .secondary)
                 }
                 .frame(width: 38, height: 38)
                 Text(mode.title)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .font(Theme.font(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
             }
             .frame(maxWidth: .infinity)
@@ -759,7 +897,7 @@ private struct AppearanceModeButton: View {
             .overlay(alignment: .topTrailing) {
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(Theme.font(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                         .padding(6)
                 }
@@ -789,7 +927,7 @@ private struct ThemeOptionCard: View {
                     )
                     HStack(spacing: 5) {
                         Image(systemName: theme.icon)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(Theme.font(size: 15, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.95))
                         Spacer()
                         Circle().fill(palette.soft.opacity(0.9)).frame(width: 9, height: 9)
@@ -798,7 +936,7 @@ private struct ThemeOptionCard: View {
                     .padding(10)
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(Theme.font(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                             .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
                             .padding(8)
@@ -808,7 +946,7 @@ private struct ThemeOptionCard: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(theme.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(Theme.font(size: 13, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text(theme.subtitle)
                         .font(.caption2)
@@ -883,14 +1021,14 @@ private struct ThemeShowcaseCard: View {
                         Circle()
                             .fill(palette.accent.opacity(0.18))
                             .frame(width: 30, height: 30)
-                            .overlay(Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.accent))
+                            .overlay(Image(systemName: "sparkles").font(Theme.font(size: 12, weight: .semibold)).foregroundStyle(palette.accent))
                     }
                     HStack(spacing: 10) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(palette.accent.opacity(0.13))
                             Image(systemName: "iphone")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(Theme.font(size: 16, weight: .semibold))
                                 .foregroundStyle(palette.accent)
                         }
                         .frame(width: 34, height: 34)
@@ -900,7 +1038,7 @@ private struct ThemeShowcaseCard: View {
                         }
                         Spacer()
                         Text("主按钮")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(Theme.font(size: 10.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
