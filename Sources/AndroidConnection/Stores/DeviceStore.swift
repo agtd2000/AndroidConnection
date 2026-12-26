@@ -49,6 +49,9 @@ final class DeviceStore: ObservableObject {
     private var nameFetching: Set<String> = []
     private var nameAttempted: Set<String> = []
     private var cancellables = Set<AnyCancellable>()
+    #if DEBUG
+    private var previewMode = false
+    #endif
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -102,6 +105,9 @@ final class DeviceStore: ObservableObject {
     }
 
     func refresh() async {
+        #if DEBUG
+        if previewMode { return }
+        #endif
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -238,6 +244,9 @@ final class DeviceStore: ObservableObject {
     }
 
     func refreshDetails(force: Bool = false) async {
+        #if DEBUG
+        if previewMode { return }
+        #endif
         guard !isFetchingDetails else { return }
         guard let device = selectedDevice, device.isReady else {
             if details != nil { details = nil }
@@ -767,4 +776,36 @@ final class DeviceStore: ObservableObject {
         }
         return details
     }
+
+    #if DEBUG
+    func injectPreviewDevice() {
+        previewMode = true
+        let device = AndroidDevice(
+            serial: "preview",
+            state: "device",
+            model: "2410DPN6CC",
+            product: "haotian",
+            device: "haotian",
+            connection: .wifi,
+            transportID: nil,
+            deviceName: "Xiaomi 15 Pro"
+        )
+        devices = [device]
+        selectedSerial = device.serial
+        details = DeviceDetails(
+            manufacturer: "Xiaomi",
+            model: "2410DPN6CC",
+            androidVersion: "17",
+            sdk: "37",
+            resolution: "1220x2670",
+            ipAddress: "192.168.10.15",
+            batteryLevel: 80,
+            isCharging: true,
+            batteryStatus: 2,
+            batteryHealth: 2,
+            storageTotal: 512_000_000_000,
+            storageFree: 286_000_000_000
+        )
+    }
+    #endif
 }

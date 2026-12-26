@@ -3,7 +3,7 @@
 
 --------------------------------------------------------
 
-原生 macOS（SwiftUI + AppKit）的 Android 设备管理器：USB / 无线 ADB、文件管理、应用管理、实时投屏、**设备音频转发**、剪贴板与设备诊断。
+原生 macOS（SwiftUI + AppKit）的 Android 设备管理器：USB / 无线 ADB、文件管理、**照片浏览与备份**、应用管理、实时投屏、**设备音频转发**、剪贴板、**控制中心（快捷控制 / 媒体 / 通知）**与设备诊断。
 
 - 通用二进制：Apple Silicon（arm64）+ Intel（x86_64）
 - 系统要求：macOS 13 或更高
@@ -26,6 +26,21 @@
 - 保存无线设备并自动重连；刷新、断开、重启 ADB
 - 连接向导显示“当前连接”，USB / 无线设备均可一键**连接或断开**；USB 断开只结束应用会话，物理数据线保持连接，可随时重连
 - 连接前检测手机是否解锁：锁屏、息屏或无法确认状态时拒绝连接；手动连接、自动选择与无线 `adb connect` 均适用
+
+### 控制中心
+
+- 快捷控制：勿扰模式、手电筒、找手机（唤醒并振动）、铃声模式（响铃 / 振动 / 静音）
+- 屏幕亮度与媒体音量滑杆；手动调节亮度会关闭手机的自动亮度
+- 媒体播放：读取系统媒体会话，显示标题、艺人、播放状态，支持上一首 / 播放暂停 / 下一首
+- 通知：读取当前系统通知的标题、正文、应用与时间；支持刷新、在手机上展开通知栏、右键复制内容
+- 页面打开期间每 8 秒自动刷新媒体与通知
+
+### 照片
+
+- 读取系统相册（MediaStore），按时间倒序网格浏览；缩略图按需懒加载并缓存到本地
+- 搜索文件名、相册目录或日期；点击使用 Quick Look 预览
+- 单张下载到下载文件夹，或复制文件名 / 手机路径
+- **备份新照片**：按年份和月份复制到「下载文件夹/照片备份」；同名且同大小会跳过，不删除手机照片或已有备份
 
 ### 文件
 
@@ -168,6 +183,8 @@ ANDROIDCONNECTION_ADB_PORT=5038 open build/AndroidConnection.app
 - **剪贴板**：手机复制的内容会自动出现在 Mac 剪贴板；可在设置关闭自动同步
 - **音频**：首次开启需要约 1 秒建立通道；手机需 Android 13+。USB 与无线均支持音频转发；USB 下请直连 Mac 端口，避免经过不稳定 Hub。
 - **护屏息屏**：自动模式把亮度设为 0（部分 Xiaomi 会钳制到 2）；底部“关闭手机屏幕”按钮通过视频控制通道发送 `SET_SCREEN_POWER_MODE=OFF`，`SurfaceFlinger powerMode=Off` 时画面仍继续，但部分机型可能同时停止音频采集，停止投屏会恢复显示电源并唤醒。打开投屏时会临时把 `screen_off_timeout` 设为 300 秒，停止投屏或退出应用后恢复原值；投屏期间临时关闭 `stayon usb`，避免阻止自动锁屏。
+- **控制中心**：首次进入会读取勿扰、铃声、亮度、音量、媒体与通知；自动刷新只更新媒体和通知，避免打断正在拖动的滑杆
+- **照片**：缩略图在可见时加载，大相册首次滚动会有短暂加载；「备份新照片」按文件是否存在且大小一致判断是否跳过
 - **日志**：`~/Library/Logs/AndroidConnection/androidconnection.log`
 
 界面自检（无需屏幕录制权限，应用渲染自身窗口）：
@@ -194,10 +211,10 @@ open -n build/AndroidConnection.app --args --control-test 192.168.10.11:5555
 Sources/AndroidConnection/
 ├── App/            应用入口、AppModel
 ├── Models/         AndroidDevice、DeviceDetails、FileItem、AndroidApp
-├── Stores/         DeviceStore / FilesStore / AppsStore / ClipboardStore / SettingsStore
+├── Stores/         DeviceStore / FilesStore / PhotosStore / AppsStore / ClipboardStore / ControlCenterStore / SettingsStore
 ├── Mirror/         MirrorSession、AudioForwarder、H264StreamDecoder、MirrorPlayerView
 ├── Support/        ADB、ADBStream、ScrcpyControl、RemotePath、AppLog、QuickLook
-└── Views/          Root / Dashboard / Files / Apps / Mirror / Clipboard / Settings / Connect
+└── Views/          Root / Dashboard / ControlCenter / Files / Photos / Apps / Mirror / Clipboard / Settings / Connect
 ```
 
 关键实现：
@@ -209,6 +226,7 @@ Sources/AndroidConnection/
 - `AudioForwarder.swift`：scrcpy 服务端 raw PCM + `adb forward` + AVAudioEngine
 - `ScrcpyControl.swift`：独立 control-only scrcpy 服务端；`GET_CLIPBOARD` / `SET_CLIPBOARD`，UTF‑8 中文与 emoji
 - 输入注入：`adb shell input tap/swipe/keyevent/text`；Unicode 文本走控制通道粘贴
+- `ControlCenterStore.swift` / `PhotosStore.swift`：控制中心通过 ADB 命令读写勿扰、铃声、亮度、音量与媒体会话；照片页通过 MediaStore `content query` 列出图片、`content read` / `adb pull` 获取缩略图与原图并增量备份
 - `DeviceStore.swift`：轮询、设备名缓存、选择保持、空列表限流 `adb start-server`
 
 ## 已验证
@@ -238,6 +256,9 @@ Sources/AndroidConnection/
 - 部分系统界面禁止截屏/录屏（DRM、支付、安全界面）
 - DRM/安全界面投屏黑屏（系统限制）
 - 仅 ad-hoc 签名，未公证、无自动更新
+- 控制中心依赖手机 ROM 的 ADB shell 能力：勿扰 / 铃声 / 亮度 / 音量 / 媒体命令较通用；手电筒在部分系统上会回退到快速设置磁贴；找手机受系统振动权限与勿扰策略影响
+- 照片页读取系统相册，不提供删除或相册管理；备份是复制到本地，不会清理手机照片
+- 通知列表只读展示，暂不支持在 Mac 上直接回复或划掉通知
 
 ## 故障排查
 

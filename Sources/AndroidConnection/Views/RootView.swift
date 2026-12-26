@@ -49,9 +49,21 @@ struct RootView: View {
             switch model.section {
             case .dashboard:
                 DashboardView()
+            case .controls:
+                if let controls = model.controls {
+                    ControlCenterView(store: controls)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             case .files:
                 if let files = model.files {
                     FilesView(store: files)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            case .photos:
+                if let photos = model.photos {
+                    PhotosView(store: photos)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

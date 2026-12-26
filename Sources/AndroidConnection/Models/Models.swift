@@ -2,7 +2,9 @@ import Foundation
 
 enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     case dashboard
+    case controls
     case files
+    case photos
     case apps
     case mirror
     case clipboard
@@ -13,7 +15,9 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .dashboard: return "设备"
+        case .controls: return "控制中心"
         case .files: return "文件"
+        case .photos: return "照片"
         case .apps: return "应用"
         case .mirror: return "投屏"
         case .clipboard: return "剪贴板"
@@ -24,7 +28,9 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .dashboard: return "iphone.gen3"
+        case .controls: return "slider.horizontal.3"
         case .files: return "folder"
+        case .photos: return "photo.on.rectangle.angled"
         case .apps: return "square.grid.2x2"
         case .mirror: return "rectangle.on.rectangle"
         case .clipboard: return "doc.on.clipboard"

@@ -12,7 +12,9 @@ final class AppModel: ObservableObject {
     @Published var mirrorFullscreen = false
     @Published var mirrorMini = false
     @Published var sidebarVisibility: NavigationSplitViewVisibility = .all
+    @Published private(set) var controls: ControlCenterStore?
     @Published private(set) var files: FilesStore?
+    @Published private(set) var photos: PhotosStore?
     @Published private(set) var apps: AppsStore?
     @Published private(set) var clipboard: ClipboardStore?
     @Published private(set) var mirror: MirrorSession?
@@ -20,6 +22,9 @@ final class AppModel: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
     private var currentSerial: String?
+    #if DEBUG
+    private var previewMode = false
+    #endif
 
     init() {
         let settings = SettingsStore()
@@ -30,6 +35,9 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] serial in
+                #if DEBUG
+                if self?.previewMode == true { return }
+                #endif
                 self?.attach(serial: serial)
             }
             .store(in: &cancellables)
@@ -37,6 +45,9 @@ final class AppModel: ObservableObject {
         devices.$devices
             .receive(on: RunLoop.main)
             .sink { [weak self] list in
+                #if DEBUG
+                if self?.previewMode == true { return }
+                #endif
                 guard let self, let serial = self.currentSerial,
                       self.control?.isRunning == false,
                       list.contains(where: { $0.serial == serial && $0.isReady }) else { return }
@@ -44,6 +55,21 @@ final class AppModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--feature-preview=photos") || arguments.contains("--feature-preview") {
+            previewMode = true
+            devices.injectPreviewDevice()
+            let previewControls = ControlCenterStore(serial: "preview")
+            previewControls.loadPreview()
+            self.controls = previewControls
+            let previewPhotos = PhotosStore(serial: "preview", settings: settings)
+            previewPhotos.loadPreview()
+            self.photos = previewPhotos
+            section = arguments.contains("--feature-preview=photos") ? .photos : .controls
+            return
+        }
+        #endif
         if ProcessInfo.processInfo.arguments.contains("--mirror-ui-test") {
             section = .mirror
         }
@@ -61,7 +87,9 @@ final class AppModel: ObservableObject {
         currentSerial = serial
 
         guard let serial else {
+            controls = nil
             files = nil
+            photos = nil
             apps = nil
             clipboard = nil
             mirror = nil
@@ -71,8 +99,11 @@ final class AppModel: ObservableObject {
         let control = ScrcpyControl(serial: serial)
         self.control = control
         let filesStore = FilesStore(serial: serial, settings: settings)
+        let photosStore = PhotosStore(serial: serial, settings: settings)
         let appsStore = AppsStore(serial: serial)
+        self.controls = ControlCenterStore(serial: serial)
         self.files = filesStore
+        self.photos = photosStore
         self.apps = appsStore
         self.clipboard = ClipboardStore(serial: serial, settings: settings, control: control)
         let mirror = MirrorSession(serial: serial, settings: settings, control: control)
@@ -95,6 +126,9 @@ final class AppModel: ObservableObject {
         self.section = section
         if section == .files, let files {
             Task { await files.load() }
+        }
+        if section == .photos, let photos {
+            Task { await photos.load() }
         }
         if section == .apps, let apps {
             Task { await apps.load() }
