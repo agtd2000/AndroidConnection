@@ -261,6 +261,43 @@ struct ConnectSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader(title: "无线连接", subtitle: "通过 Wi-Fi 连接已开启调试的手机")
 
+            if let usb = devices.devices.first(where: { $0.connection == .usb && $0.isReady }),
+               !devices.devices.contains(where: { $0.connection == .wifi && $0.isReady }) {
+                HStack(spacing: 10) {
+                    Image(systemName: "wifi")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("通过 USB 开启无线调试")
+                            .font(.callout.weight(.semibold))
+                        Text("已连接 \(usb.displayName)，将开启 5555 端口并记住当前 Wi-Fi 地址")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(vm.busy ? "正在开启…" : "开启无线并连接") {
+                        guard !vm.busy else { return }
+                        vm.busy = true
+                        Task {
+                            vm.message = await devices.enableWireless(serial: usb.serial)
+                            vm.busy = false
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.accent)
+                    .disabled(vm.busy)
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Theme.accent.opacity(0.08))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Theme.accent.opacity(0.24), lineWidth: 1)
+                )
+            }
+
             HStack(spacing: 8) {
                 TextField("手机 IP，例如 192.168.1.20", text: $vm.host)
                     .textFieldStyle(.roundedBorder)

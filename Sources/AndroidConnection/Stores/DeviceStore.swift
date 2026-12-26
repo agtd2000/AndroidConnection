@@ -167,10 +167,13 @@ final class DeviceStore: ObservableObject {
                 }
             }
 
-            if parsed.isEmpty {
+            let hasReadyDevice = parsed.contains { $0.isReady }
+            if !hasReadyDevice {
                 emptyPolls += 1
                 // Retry a few times before the disruptive server restart. A
                 // single empty poll can be a transient USB re-enumeration.
+                // A stale offline mDNS entry also counts as no ready device;
+                // otherwise it would mask a newly attached USB phone forever.
                 let shouldRestart = !connectionPaused
                     && !wirelessSucceeded
                     && emptyPolls >= 5
@@ -185,7 +188,8 @@ final class DeviceStore: ObservableObject {
                     recoveryBackoff = min(300, recoveryBackoff * 2)
 
                     if settings.autoConnect, !connectionPaused,
-                       settings.connectionPreference.allowsWireless, parsed.isEmpty {
+                       settings.connectionPreference.allowsWireless,
+                       !parsed.contains(where: { $0.isReady }) {
                         _ = await reconnectSavedWirelessDevices(parsed: parsed)
                         if !settings.savedDevices.isEmpty {
                             parsed = Self.parseDevices((try? await adb.run(["devices", "-l"], timeout: 15))?.output ?? result.output)
@@ -203,9 +207,17 @@ final class DeviceStore: ObservableObject {
             for device in unnamed {
                 Task { await fetchName(for: device) }
             }
+            if let wifi = parsed.first(where: { $0.connection == .wifi && $0.isReady }) {
+                let saved = settings.savedDevices.first(where: { $0.address == wifi.serial })
+                let displayName = deviceNames[wifi.serial] ?? wifi.displayName
+                if saved == nil || saved?.name != displayName {
+                    settings.remember(address: wifi.serial, name: displayName)
+                    AppLog.write("remember wireless \(wifi.serial) name=\(displayName)")
+                }
+            }
             savedDevices = settings.savedDevices
             lastError = nil
-            AppLog.write("devices=\(parsed.count) selected=\(selectedSerial ?? "-") adb=\(adb.executableURL?.path ?? "nil")")
+            AppLog.write("devices=\(parsed.count) ready=\(parsed.filter { $0.isReady }.count) selected=\(selectedSerial ?? "-") adb=\(adb.executableURL?.path ?? "nil")")
 
             if parsed.isEmpty {
                 // Keep the previous selection across transient USB re-enumerations.

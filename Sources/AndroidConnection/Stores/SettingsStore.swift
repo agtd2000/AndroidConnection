@@ -160,6 +160,11 @@ final class SettingsStore: ObservableObject {
 
     func remember(address: String, name: String) {
         var list = savedDevices
+        let host = address.split(separator: ":").first.map(String.init) ?? address
+        list.removeAll { existing in
+            existing.address != address
+                && (existing.address.split(separator: ":").first.map(String.init) ?? existing.address) == host
+        }
         if let index = list.firstIndex(where: { $0.address == address }) {
             list[index].name = name
             list[index].lastConnected = Date()

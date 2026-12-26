@@ -296,6 +296,11 @@ struct SidebarRow: View {
 
 struct NoDeviceView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var devices: DeviceStore
+
+    private var readyDevices: [AndroidDevice] {
+        devices.devices.filter { $0.isReady }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -304,7 +309,7 @@ struct NoDeviceView: View {
                     .font(.system(size: 20, weight: .bold))
                 Spacer()
                 Button("刷新") {
-                    Task { await model.devices.refresh() }
+                    Task { await devices.refresh() }
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 Button("连接设备") { model.showConnect() }
@@ -313,21 +318,90 @@ struct NoDeviceView: View {
             .padding(.horizontal, 28)
             .padding(.vertical, 18)
 
-            EmptyStateView(
-                icon: "cable.connector",
-                title: "连接你的 Android 手机",
-                message: "用 USB 数据线连接手机并开启「USB 调试」，或通过无线调试在同一 Wi-Fi 下连接。连接后即可管理文件、启动应用、投屏与同步剪贴板。",
-                actionTitle: "打开连接向导",
-                action: { model.showConnect() }
-            )
+            if readyDevices.isEmpty {
+                EmptyStateView(
+                    icon: "cable.connector",
+                    title: "连接你的 Android 手机",
+                    message: "用 USB 数据线连接手机并开启「USB 调试」，或通过无线调试在同一 Wi-Fi 下连接。连接后即可管理文件、启动应用、投屏与同步剪贴板。",
+                    actionTitle: "打开连接向导",
+                    action: { model.showConnect() }
+                )
 
-            HStack(spacing: 22) {
-                hint(icon: "1.circle", text: "设置 → 关于手机 → 连续点击版本号")
-                hint(icon: "2.circle", text: "开启「开发者选项 → USB 调试」")
-                hint(icon: "3.circle", text: "连接后在手机上允许调试授权")
+                HStack(spacing: 22) {
+                    hint(icon: "1.circle", text: "设置 → 关于手机 → 连续点击版本号")
+                    hint(icon: "2.circle", text: "开启「开发者选项 → USB 调试」")
+                    hint(icon: "3.circle", text: "连接后在手机上允许调试授权")
+                }
+                .padding(.bottom, 30)
+            } else {
+                waitingForUnlock
             }
-            .padding(.bottom, 30)
         }
+    }
+
+    private var waitingForUnlock: some View {
+        VStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(Theme.accent.opacity(0.14))
+                Image(systemName: "lock.open.display")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+            }
+            .frame(width: 72, height: 72)
+
+            Text("检测到 \(readyDevices.count) 个已连接的设备")
+                .font(.system(size: 18, weight: .semibold))
+            Text("请解锁手机屏幕，应用会在解锁后自动连接；无需重新插拔数据线或重启 ADB。")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+
+            VStack(spacing: 8) {
+                ForEach(readyDevices) { device in
+                    HStack(spacing: 10) {
+                        Image(systemName: device.connection.icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(device.displayName)
+                                .font(.callout.weight(.semibold))
+                            Text("\(device.connection.label) · \(device.serial)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        StatusPill(text: "已连接 · 等待解锁", color: Theme.accent)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(Color.primary.opacity(0.035))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(Theme.accent.opacity(0.16), lineWidth: 1)
+                    )
+                }
+            }
+            .frame(maxWidth: 520)
+
+            HStack(spacing: 10) {
+                Button("重新检测") {
+                    Task { await model.devices.refresh() }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Button("打开连接向导") { model.showConnect() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.accent)
+            }
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 28)
     }
 
     private func hint(icon: String, text: String) -> some View {
